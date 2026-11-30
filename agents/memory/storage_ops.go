@@ -363,9 +363,6 @@ func (engine *StandardEngine) ensureSessionScaffold(ctx context.Context, project
 	if err := engine.ensureWatermarks(ctx, project, sessionID); err != nil {
 		return errors.Wrap(err, "ensure watermarks")
 	}
-	if err := engine.ensureMetrics(ctx, project, sessionID); err != nil {
-		return errors.Wrap(err, "ensure metrics")
-	}
 
 	return nil
 }

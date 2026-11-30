@@ -47,7 +47,11 @@ func TestTransactionalConsolidationLostAcknowledgementDeduplicates(t *testing.T)
 			require.NotEmpty(t, insights, "the first consolidation must actually publish an insight")
 			metrics, err := reader.loadMetrics(t.Context(), recoveryProject, recoverySession)
 			require.NoError(t, err)
-			require.Equal(t, 1, metrics.ConsolidationRunCount)
+			expectedRuns := 1
+			if loseAck {
+				expectedRuns = 0
+			}
+			require.Equal(t, expectedRuns, metrics.ConsolidationRunCount)
 			committed := turnSnapshot(t, backend)
 			now = now.Add(24 * time.Hour)
 			retry, err := NewEngine(backend, conf)
@@ -64,7 +68,7 @@ func TestTransactionalConsolidationLostAcknowledgementDeduplicates(t *testing.T)
 			require.Greater(t, len(newer), len(insights), "the deduplication control must not disable consolidation")
 			metrics, err = reader.loadMetrics(t.Context(), recoveryProject, recoverySession)
 			require.NoError(t, err)
-			require.Equal(t, 2, metrics.ConsolidationRunCount)
+			require.Equal(t, expectedRuns+1, metrics.ConsolidationRunCount)
 		})
 	}
 }

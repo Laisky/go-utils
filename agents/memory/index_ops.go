@@ -245,6 +245,26 @@ func (engine *StandardEngine) writeMetrics(
 	return nil
 }
 
+// recordMetrics queues transactional telemetry or records it best-effort on
+// legacy storage. A nil mutation initializes the metrics record if absent.
+func (engine *StandardEngine) recordMetrics(
+	ctx context.Context, project, sessionID string, update func(*MemoryMetrics),
+) {
+	if view, ok := engine.storage.(*transactionStorage); ok {
+		if update == nil {
+			view.metrics.ensure = true
+		} else {
+			view.metrics.update = append(view.metrics.update, update)
+		}
+		return
+	}
+	if update == nil {
+		_ = engine.ensureMetrics(ctx, project, sessionID)
+		return
+	}
+	_ = engine.mutateMetrics(ctx, project, sessionID, update)
+}
+
 // mutateMetrics loads, updates, and rewrites metrics in one helper.
 func (engine *StandardEngine) mutateMetrics(
 	ctx context.Context,

@@ -108,9 +108,11 @@ func extractInputText(items []ResponseItem) string {
 	return strings.Join(parts, "\n")
 }
 
-// memoryRecallQuery derives a bounded UTF-8 query independently of model input.
+const memorySearchQueryLimit = 4096
+
+// memoryRecallQuery derives a bounded UTF-8 backend query independently of model input.
 func memoryRecallQuery(items []ResponseItem) string {
-	const limit = 4096
+	const limit = memorySearchQueryLimit
 	var query strings.Builder
 	full := false
 	appendText := func(text string) {
@@ -146,6 +148,56 @@ func memoryRecallQuery(items []ResponseItem) string {
 		}
 	}
 	return strings.TrimSpace(query.String())
+}
+
+// memoryRankingQuery adds a bounded tail sample to the backend query for fact
+// and insight relevance. Reverse traversal lets later messages and trailing
+// instructions compete without scanning or searching the full prompt per fact.
+func memoryRankingQuery(items []ResponseItem, head string) string {
+	chunks := make([]string, 0, 8)
+	remaining := memorySearchQueryLimit
+	appendTail := func(text string) {
+		if remaining == 0 {
+			return
+		}
+		// Limit the scan even when the entire trailing fragment is whitespace.
+		if len(text) > remaining {
+			start := len(text) - remaining
+			for start < len(text) && !utf8.RuneStart(text[start]) {
+				start++
+			}
+			remaining = 0
+			text = text[start:]
+		} else {
+			remaining -= len(text)
+		}
+		text = strings.TrimSpace(text)
+		if text != "" {
+			chunks = append(chunks, text)
+			remaining = max(remaining-1, 0)
+		}
+	}
+	for i := len(items) - 1; i >= 0 && remaining > 0; i-- {
+		item := items[i]
+		appendTail(item.Output)
+		for j := len(item.Content) - 1; j >= 0 && remaining > 0; j-- {
+			appendTail(item.Content[j].Text)
+		}
+	}
+	if remaining > 0 || len(chunks) == 0 {
+		return head
+	}
+	var tail strings.Builder
+	for i := len(chunks) - 1; i >= 0; i-- {
+		if tail.Len() > 0 {
+			tail.WriteByte('\n')
+		}
+		tail.WriteString(chunks[i])
+	}
+	if suffix := tail.String(); suffix != head {
+		return head + "\n" + suffix
+	}
+	return head
 }
 
 // estimateTokens estimates token count conservatively from response items and returns estimated tokens.

@@ -44,6 +44,7 @@ func (engine *StandardEngine) RunMaintenance(ctx context.Context, project, sessi
 		return errors.Wrap(err, "maintenance canceled")
 	}
 
+	engine.recordMetrics(ctx, project, sessionID, nil)
 	contextEvents, err := engine.loadContextEventsWithFallback(ctx, project, sessionID)
 	if err != nil {
 		return errors.Wrap(err, "load context for maintenance")

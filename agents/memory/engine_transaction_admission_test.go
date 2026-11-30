@@ -93,7 +93,11 @@ func TestTransactionalManagementRetainsValidInputs(t *testing.T) {
 				_, err = engine.ListDirWithAbstract(t.Context(), " demo ", "alice", " /memory/alice/sub ", -1, -1)
 			}
 			require.NoError(t, err)
-			require.Equal(t, 1, backend.calls)
+			expectedCalls := 1
+			if operation == "maintenance" {
+				expectedCalls = 2 // Required maintenance, then separate metrics initialization.
+			}
+			require.Equal(t, expectedCalls, backend.calls)
 			require.Equal(t, " demo ", backend.project)
 			if operation == "summary" {
 				require.Equal(t, "alice", backend.session)

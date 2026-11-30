@@ -24,10 +24,13 @@ return engine.AfterTurn(ctx, turn)
 ```
 
 Every AfterTurn operation now commits scaffold, raw/runtime/legacy events,
-facts, active index, metrics, watermarks, and processed metadata together.
+facts, active index, watermarks, and processed metadata together.
 A failed mutation aborts the transaction even where the historical engine treats
-that mutation as best effort. BeforeTurn, including compaction and recall
-metrics, and every Management operation use the same transaction boundary.
+that mutation as best effort. BeforeTurn compaction and every Management
+operation use the same required-state boundary. Only after that boundary
+acknowledges success does the engine attempt metrics in a separate transaction
+with a short deadline. A failed or malformed metrics record does not invalidate
+model input or a complete turn, and partial telemetry mutations roll back.
 Calls on independent engine/backend instances coordinate through the backend.
 The local backend serializes mutations across the entire destination, a stronger
 boundary than one session. A mutable transaction opens its current snapshot
@@ -59,8 +62,8 @@ Absence of a classification (including errors from other providers) does not
 prove rollback. `BeforeTurn` and `ListDirWithAbstract` return their prepared
 output together with a classified post-publication diagnostic, so callers can
 inspect the result and outcome without repeating work just to retrieve output.
-They return no output for pre-publication/ordinary failures. Storage errors
-remain visible and are never silently discarded.
+They return no output for pre-publication/ordinary failures. Required storage
+errors remain visible and are never silently discarded.
 
 For `AfterTurn`, retry the same immutable TurnID/input after an uncertain result:
 the retained marker suppresses replay if the first attempt committed. The
@@ -68,13 +71,13 @@ existing bounded processed-turn window remains; this is not unlimited historical
 duplicate suppression. Do not reuse a TurnID with different input or retry it
 after it has aged out of that window.
 
-`BeforeTurn` recall metrics count explicit calls, so deliberate repeated calls
-can increment them again. These metrics are operational counts, not durable
-exactly-once receipts. Reconcile unknown outcomes before deciding to retry a
-non-idempotent operation. Consolidation already deduplicates stable insight IDs;
+Metrics are optional operational counts, not durable receipts. Counters can
+undercount when telemetry storage fails or when the required operation does not
+return a successful acknowledgement. Deliberate acknowledged BeforeTurn calls
+can count the same recall again. Consolidation deduplicates stable insight IDs;
 unchanged-state retries do not add insights or increment its run counter again,
-including after a lost acknowledgement. Changed facts can legitimately create
-new insights. No new operation-ID requirement or record format is introduced.
+including after a lost acknowledgement. Changed facts can still create new
+insights. No operation-ID requirement or record format is introduced.
 
 The transaction contract requires isolated read-your-writes views, durable
 atomic commit and cross-client serialization. Non-idempotent operations inside
@@ -118,14 +121,14 @@ is covered by compatibility tests.
 The retained `memory_integrity_repro` tests intentionally demonstrate limitations
 of the unchanged legacy and MCP paths. Their failures are not fixed by silently
 switching those APIs. The new untagged Linux acceptance tests exercise rollback
-before and after every AfterTurn write, post-commit lost acknowledgement,
+before and after every required AfterTurn write, post-commit lost acknowledgement,
 independent concurrent engines with identical/distinct turns, complete record
 compatibility and concurrent turn/compaction/maintenance. They reuse the strict
 historical recovery oracle, including its corrupt-value negative control.
 The backend tests separately exercise process locking and crash publication.
 
 The local implementation copies a complete generation on the first mutation of
-each write transaction. Unchanged files retain permissions and modification times,
+each write transaction, including separate telemetry writes. Unchanged files retain permissions and modification times,
 so an unrelated session write does not refresh their Stat/summary timestamps.
 Mutating calls still have a storage and latency cost proportional to the dataset,
 making this implementation suitable only for bounded local datasets.
@@ -161,7 +164,9 @@ retain their known failure-state limitation; portable rollback/recovery uses a
 quiescent verified active-generation export, not inferred ownership of siblings.
 See the backend README for sealed-record, partial-write and physical-identity
 backup limits. For BeforeTurn, the full prompt is preserved while retrieval uses a separate,
-UTF-8-safe query capped at 4,096 bytes. Known local/MCP optional Search budget
+UTF-8-safe backend query capped at 4,096 bytes. For long prompts, rank facts and
+insights against bounded head and tail samples so trailing instructions remain
+eligible without full-prompt work per candidate. Known optional Search budget
 exhaustion does not abort model input assembly. Other transaction-bound Search
 failures, and failures of required record reads or writes, still abort rather
 than committing partial state.

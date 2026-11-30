@@ -6,6 +6,7 @@ import (
 	"context"
 	"io/fs"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,7 +18,8 @@ import (
 )
 
 // TestAfterTurnDurabilityRetryPreservesExactState compares every persisted file
-// to a normally committed reference store, before and after independent retry.
+// except optional, separately committed telemetry, to a normally committed reference
+// store before and after independent retry.
 func TestAfterTurnDurabilityRetryPreservesExactState(t *testing.T) {
 	for _, prior := range []bool{false, true} {
 		name := "first"
@@ -39,12 +41,16 @@ func TestAfterTurnDurabilityRetryPreservesExactState(t *testing.T) {
 				require.NoError(t, writer.AfterTurn(t.Context(), previous))
 			}
 			require.NoError(t, baseline.AfterTurn(t.Context(), current))
-			receipt := snapshotFiles(t, reference)
+			receipt, _ := splitDurabilityRecords(snapshotFiles(t, reference))
+			var previousMetrics map[string]string
+			if prior {
+				_, previousMetrics = splitDurabilityRecords(snapshotFiles(t, subject))
+			}
 			require.Greater(t, len(receipt), 6, "exercise the persisted turn and derived state")
 			subject.commitSync = func(string) error { return os.ErrPermission }
 			err = writer.AfterTurn(t.Context(), current)
 			requireUncertainDurability(t, err)
-			require.Equal(t, receipt, snapshotFiles(t, subject))
+			assertDurabilityRecords(t, subject, receipt, previousMetrics)
 			before, err := subject.current()
 			require.NoError(t, err)
 
@@ -54,7 +60,7 @@ func TestAfterTurnDurabilityRetryPreservesExactState(t *testing.T) {
 			require.NoError(t, err)
 			independent.commitSync = func(string) error { return os.ErrPermission }
 			requireUncertainDurability(t, retry.AfterTurn(t.Context(), current))
-			require.Equal(t, receipt, snapshotFiles(t, independent))
+			assertDurabilityRecords(t, independent, receipt, previousMetrics)
 
 			barriers := 0
 			independent.commitSync = func(path string) error {
@@ -66,8 +72,34 @@ func TestAfterTurnDurabilityRetryPreservesExactState(t *testing.T) {
 			after, err := independent.current()
 			require.NoError(t, err)
 			require.Equal(t, before, after, "a retry must not republish a generation")
-			require.Equal(t, receipt, snapshotFiles(t, independent))
+			assertDurabilityRecords(t, independent, receipt, previousMetrics)
 		})
+	}
+}
+
+// splitDurabilityRecords distinguishes the precise optional metrics file from
+// the required business state, including both canonical and compatibility views.
+func splitDurabilityRecords(records map[string]string) (map[string]string, map[string]string) {
+	metrics := map[string]string{}
+	for path, body := range records {
+		if strings.HasSuffix(path, "/meta/metrics.json") {
+			metrics[path] = body
+			delete(records, path)
+		}
+	}
+	return records, metrics
+}
+
+// assertDurabilityRecords verifies complete business state and no optional
+// telemetry changes when required-state acknowledgement was lost.
+func assertDurabilityRecords(t *testing.T, engine *Engine, receipt, previousMetrics map[string]string) {
+	t.Helper()
+	business, metrics := splitDurabilityRecords(snapshotFiles(t, engine))
+	require.Equal(t, receipt, business)
+	if previousMetrics == nil {
+		require.Empty(t, metrics)
+	} else {
+		require.Equal(t, previousMetrics, metrics)
 	}
 }
 

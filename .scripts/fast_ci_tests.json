@@ -121,6 +121,30 @@
         "goos": [
           "linux"
         ]
+      },
+      {
+        "name": "TestBeforeTurnRanksRecallFromLongInputTail",
+        "goos": [
+          "linux"
+        ]
+      },
+      {
+        "name": "TestTransactionalOptionalMetricsFaults",
+        "goos": [
+          "linux"
+        ]
+      },
+      {
+        "name": "TestTransactionalTurnEveryWriteFailure",
+        "goos": [
+          "linux"
+        ]
+      },
+      {
+        "name": "TestTransactionalTurnMalformedMetadata",
+        "goos": [
+          "linux"
+        ]
       }
     ]
   },
@@ -138,7 +162,8 @@
       "TestTransactionImportedGenerationCompatibility",
       "TestRootInitializationSyncScope",
       "TestRetirementUnsealedMetadata",
-      "TestRetirementMissingReferences"
+      "TestRetirementMissingReferences",
+      "TestAfterTurnDurabilityRetryPreservesExactState"
     ],
     "goos": [
       "linux"

@@ -85,15 +85,10 @@ func (engine *StandardEngine) RunConsolidation(ctx context.Context, project, ses
 			return errors.Wrap(writeErr, "write transactional consolidation watermarks")
 		}
 	}
-	if metricsErr := engine.mutateMetrics(ctx, project, sessionID, func(metrics *MemoryMetrics) {
+	engine.recordMetrics(ctx, project, sessionID, func(metrics *MemoryMetrics) {
 		metrics.ConsolidationRunCount++
 		metrics.ConsolidationLagEvents = len(rawEvents)
-	}); metricsErr != nil {
-		if engine.inTransaction() {
-			return errors.Wrap(metricsErr, "update transactional consolidation metrics")
-		}
-		// Metrics must not break consolidation.
-	}
+	})
 
 	return nil
 }

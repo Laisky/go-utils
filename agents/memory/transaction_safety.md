@@ -12,8 +12,10 @@ an atomically published, synchronized pointer. An interface or process-local
 mutex alone is not the remedy.
 
 All lifecycle and management operations, including BeforeTurn compaction, use
-the same transaction boundary. Required storage-operation failures abort the
-call. Known optional Search budget exhaustion does not invalidate model input. A failed turn publishes
+the same required-state transaction boundary. After that boundary acknowledges
+success, optional metrics use a separate bounded best-effort transaction; a
+failed metrics read or write cannot undo the turn. Required storage-operation
+failures abort the call. Known optional Search budget exhaustion does not invalidate model input. A failed turn publishes
 neither partial events nor an early processed marker. A post-commit lost
 acknowledgement for AfterTurn is resolved by retrying the same retained TurnID.
 Other operations do not gain exactly-once invocation semantics: inspect the
@@ -87,7 +89,7 @@ power loss or a storage controller ignoring fsync.
 
 The retained oracle compares full IDs, timestamps, provenance and payloads in
 all four event views, exact tier/legacy facts and active-index values, both meta
-copies, processed IDs, metrics and watermarks. Passing controls accept correct
+copies, processed IDs and watermarks, with separate assertions for optional metrics. Passing controls accept correct
 sequential state and reject same-sized wrong fact maps, malformed JSONL tails,
 missing/corrupt index files and invalid metadata versions. Direct strict reads
 avoid hiding errors through recovery loaders. Those controls validate the oracle;

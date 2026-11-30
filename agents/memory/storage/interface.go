@@ -56,3 +56,6 @@ type Engine interface {
 func FromFilesStorage(storage files.Storage) Engine {
 	return storage
 }
+
+// ErrStorageBudgetExceeded classifies resource budget errors from storage adapters.
+var ErrStorageBudgetExceeded = files.ErrStorageBudgetExceeded

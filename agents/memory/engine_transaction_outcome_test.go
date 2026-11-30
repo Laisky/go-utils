@@ -73,8 +73,8 @@ func (backend *outcomeBackend) Transaction(ctx context.Context, project, session
 }
 
 // TestTransactionalPublishedOutputs distinguishes result availability from replay
-// safety. Each explicit BeforeTurn invocation still counts a real recall; the
-// wrapper never silently repeats an operation after either commit outcome.
+// safety. A non-acknowledged operation never retries the primary unit or
+// records optional telemetry; a later acknowledged recall records its own metrics.
 func TestTransactionalPublishedOutputs(t *testing.T) {
 	for _, outcome := range []storageengine.CommitOutcome{storageengine.CommitOutcomeDurable, storageengine.CommitOutcomeUncertain} {
 		t.Run(outcomeName(outcome), func(t *testing.T) {
@@ -97,18 +97,22 @@ func TestTransactionalPublishedOutputs(t *testing.T) {
 			require.NoError(t, err)
 			first, err := reader.loadMetrics(t.Context(), recoveryProject, recoverySession)
 			require.NoError(t, err)
-			require.Positive(t, first.RecallCount)
-			// A deliberate repeated invocation is a second recall, not an invisible
-			// recovery retry. No incompatible durable operation-ID policy is introduced.
+			require.Zero(t, first.RecallCount, "failed acknowledgement must not start optional work")
+			// A deliberate repeated invocation is not an invisible recovery retry.
 			_, err = engine.BeforeTurn(t.Context(), in)
 			require.Error(t, err)
 			next, err := reader.loadMetrics(t.Context(), recoveryProject, recoverySession)
 			require.NoError(t, err)
-			require.Equal(t, 2*first.RecallCount, next.RecallCount)
+			require.Equal(t, first, next)
 			require.Equal(t, 2, lost.calls)
 			summaries, err := engine.ListDirWithAbstract(t.Context(), recoveryProject, recoverySession, "", 1, 20)
 			require.Error(t, err)
 			require.NotEmpty(t, summaries, "published summary results remain available")
+			confirmed, err := reader.BeforeTurn(t.Context(), in)
+			require.NoError(t, err)
+			next, err = reader.loadMetrics(t.Context(), recoveryProject, recoverySession)
+			require.NoError(t, err)
+			require.Equal(t, len(confirmed.RecallFactIDs), next.RecallCount)
 		})
 	}
 }

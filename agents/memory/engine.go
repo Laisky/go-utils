@@ -114,12 +114,13 @@ func (engine *StandardEngine) BeforeTurn(ctx context.Context, in BeforeTurnInput
 	}
 
 	query := memoryRecallQuery(conversation.CurrentItems)
+	rankingQuery := memoryRankingQuery(conversation.CurrentItems, query)
 
-	facts, factsErr := engine.loadRecallFacts(ctx, in.Project, in.SessionID, query)
+	facts, factsErr := engine.loadRecallFacts(ctx, in.Project, in.SessionID, rankingQuery)
 	if factsErr != nil {
 		return BeforeTurnOutput{}, errors.Wrap(factsErr, "load recall facts")
 	}
-	insights, insightsErr := engine.loadRecallInsights(ctx, in.Project, in.SessionID, query)
+	insights, insightsErr := engine.loadRecallInsights(ctx, in.Project, in.SessionID, rankingQuery)
 	if insightsErr != nil {
 		return BeforeTurnOutput{}, errors.Wrap(insightsErr, "load recall insights")
 	}
@@ -184,16 +185,11 @@ func (engine *StandardEngine) BeforeTurn(ctx context.Context, in BeforeTurnInput
 		}
 	}
 
-	if metricsErr := engine.mutateMetrics(ctx, in.Project, in.SessionID, func(metrics *MemoryMetrics) {
+	engine.recordMetrics(ctx, in.Project, in.SessionID, func(metrics *MemoryMetrics) {
 		metrics.RecallCount += len(factIDs)
 		metrics.InsightRecallCount += len(insightIDs)
 		metrics.PromptDuplicateDropCount += droppedRecent
-	}); metricsErr != nil {
-		if engine.inTransaction() {
-			return BeforeTurnOutput{}, errors.Wrap(metricsErr, "update transactional recall metrics")
-		}
-		// Metrics must not break the hot path.
-	}
+	})
 
 	return BeforeTurnOutput{
 		InputItems:        items,

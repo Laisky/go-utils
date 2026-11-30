@@ -3,12 +3,11 @@ package memory
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/Laisky/errors/v2"
 
-	"github.com/Laisky/go-utils/v6/agents/files"
 	storageengine "github.com/Laisky/go-utils/v6/agents/memory/storage"
-	"github.com/Laisky/go-utils/v6/agents/memory/storage/local"
 )
 
 // hasTransactionBackend reports whether the outer storage owns a durable
@@ -39,6 +38,7 @@ func (engine *StandardEngine) transaction(
 		return errors.Wrap(err, "start memory transaction")
 	}
 	backend := engine.storage.(storageengine.TransactionalEngine)
+	var metrics optionalMetrics
 	if err := backend.Transaction(ctx, project, sessionID, func(view storageengine.Engine) error {
 		storage := &transactionStorage{view: view}
 		bound := *engine
@@ -49,10 +49,15 @@ func (engine *StandardEngine) transaction(
 		if storage.err != nil {
 			return errors.Wrap(storage.err, "abort failed memory storage operation")
 		}
-		return errors.Wrap(ctx.Err(), "finish memory transaction")
+		if err := ctx.Err(); err != nil {
+			return errors.Wrap(err, "finish memory transaction")
+		}
+		metrics = storage.metrics
+		return nil
 	}); err != nil {
 		return errors.Wrap(err, "memory transaction")
 	}
+	engine.persistOptionalMetrics(ctx, backend, project, sessionID, metrics)
 	return nil
 }
 
@@ -79,8 +84,9 @@ func transactionResult[T any](
 // transactionStorage remembers failed storage operations, including best-effort
 // reads and writes whose errors the legacy implementation intentionally suppresses.
 type transactionStorage struct {
-	view storageengine.Engine
-	err  error
+	view    storageengine.Engine
+	err     error
+	metrics optionalMetrics
 }
 
 var _ storageengine.Engine = (*transactionStorage)(nil)
@@ -131,7 +137,7 @@ func (storage *transactionStorage) Search(
 	ctx context.Context, project, query, prefix string, limit int,
 ) ([]storageengine.FileChunk, error) {
 	chunks, err := storage.view.Search(ctx, project, query, prefix, limit)
-	if !errors.Is(err, local.ErrBudgetExceeded) && !errors.Is(err, files.ErrMCPBudgetExceeded) {
+	if !errors.Is(err, storageengine.ErrStorageBudgetExceeded) {
 		storage.remember(err)
 	}
 	return chunks, err
@@ -142,4 +148,37 @@ func (storage *transactionStorage) remember(err error) {
 	if err != nil && storage.err == nil {
 		storage.err = err
 	}
+}
+
+// optionalMetrics describes telemetry queued while required state is prepared.
+// It is never written by the required transaction and never replayed after an
+// ambiguous business result, so these counters intentionally can undercount.
+type optionalMetrics struct {
+	ensure bool
+	update []func(*MemoryMetrics)
+}
+
+// persistOptionalMetrics uses a separate bounded unit so a failed write cannot
+// leak partial telemetry or change the result of the required operation.
+func (engine *StandardEngine) persistOptionalMetrics(
+	ctx context.Context, backend storageengine.TransactionalEngine, project, sessionID string, work optionalMetrics,
+) {
+	if !work.ensure && len(work.update) == 0 {
+		return
+	}
+	const timeout = 250 * time.Millisecond
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	_ = backend.Transaction(ctx, project, sessionID, func(view storageengine.Engine) error {
+		bound := *engine
+		bound.storage = view
+		if len(work.update) == 0 {
+			return bound.ensureMetrics(ctx, project, sessionID)
+		}
+		return bound.mutateMetrics(ctx, project, sessionID, func(metrics *MemoryMetrics) {
+			for _, update := range work.update {
+				update(metrics)
+			}
+		})
+	})
 }

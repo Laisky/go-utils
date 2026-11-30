@@ -42,9 +42,9 @@ func (view *turnReadFaultView) Read(ctx context.Context, project, path string, o
 }
 
 // TestTransactionalTurnMetadataReadFailure requires rollback when legacy code
-// suppresses a watermark or metrics read error, followed by a complete fresh retry.
+// suppresses a required watermark read error, followed by a complete fresh retry.
 func TestTransactionalTurnMetadataReadFailure(t *testing.T) {
-	for _, path := range []string{metaWatermarksPath(recoverySession), metaMetricsPath(recoverySession)} {
+	for _, path := range []string{metaWatermarksPath(recoverySession)} {
 		t.Run(path, func(t *testing.T) {
 			backend := newTurnBackend(t)
 			before := turnSnapshot(t, backend)
@@ -65,7 +65,7 @@ func TestTransactionalTurnMetadataReadFailure(t *testing.T) {
 // TestTransactionalTurnMalformedMetadata rejects decoding failures without a
 // processed marker, while the unchanged legacy engine retains best-effort behavior.
 func TestTransactionalTurnMalformedMetadata(t *testing.T) {
-	for _, path := range []string{metaWatermarksPath(recoverySession), metaMetricsPath(recoverySession)} {
+	for _, path := range []string{metaWatermarksPath(recoverySession)} {
 		t.Run(path, func(t *testing.T) {
 			backend := newTurnBackend(t)
 			require.NoError(t, backend.Transaction(t.Context(), recoveryProject, recoverySession, func(view storageengine.Engine) error {

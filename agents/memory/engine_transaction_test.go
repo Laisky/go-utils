@@ -47,6 +47,9 @@ type turnFaultView struct {
 
 // Write fails immediately before or after the selected persistent mutation.
 func (view *turnFaultView) Write(ctx context.Context, project, path, body string, mode storageengine.WriteMode, offset int64) error {
+	if path == metaMetricsPath(recoverySession) {
+		return view.Engine.Write(ctx, project, path, body, mode, offset)
+	}
 	view.backend.writes++
 	fail := view.backend.writes == view.backend.failAt
 	if fail && !view.backend.afterApply {
@@ -80,7 +83,10 @@ func newTurnBackend(t *testing.T) *transactionlocal.Engine {
 		if err != nil {
 			return err
 		}
-		return seed.ensureSessionScaffold(context.Background(), recoveryProject, recoverySession)
+		if err := seed.ensureSessionScaffold(context.Background(), recoveryProject, recoverySession); err != nil {
+			return err
+		}
+		return seed.ensureMetrics(context.Background(), recoveryProject, recoverySession)
 	}))
 	return backend
 }
@@ -112,7 +118,8 @@ func assertTurnState(t *testing.T, backend storageengine.Engine, turns []string)
 }
 
 // TestTransactionalTurnEveryWriteFailure requires complete rollback and exact
-// recovery after every write, including ignored metrics/watermark failures.
+// recovery after every required write, including watermarks. Optional telemetry
+// is exercised by TestTransactionalOptionalMetricsFaults.
 func TestTransactionalTurnEveryWriteFailure(t *testing.T) {
 	baseline := &turnFaultBackend{TransactionalEngine: newTurnBackend(t)}
 	engine, err := NewEngine(baseline, recoveryConfig())

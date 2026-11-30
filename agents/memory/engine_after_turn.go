@@ -242,14 +242,9 @@ func (engine *StandardEngine) processTurnFacts(
 	if err = engine.writeActiveFactsIndex(ctx, in.Project, in.SessionID, activeIndex); err != nil {
 		return ActiveFactsIndex{}, errors.Wrap(err, "write active facts index")
 	}
-	if metricsErr := engine.mutateMetrics(ctx, in.Project, in.SessionID, func(metrics *MemoryMetrics) {
+	engine.recordMetrics(ctx, in.Project, in.SessionID, func(metrics *MemoryMetrics) {
 		metrics.DedupeSkipCount += mutationPlan.DedupeSkipCount
-	}); metricsErr != nil {
-		if engine.inTransaction() {
-			return ActiveFactsIndex{}, errors.Wrap(metricsErr, "update transactional fact metrics")
-		}
-		// Metrics must not break persistence.
-	}
+	})
 
 	return activeIndex, nil
 }
@@ -283,14 +278,9 @@ func (engine *StandardEngine) finalizeAfterTurn(
 			return errors.Wrap(err, "write transactional turn watermarks")
 		}
 	}
-	if metricsErr := engine.mutateMetrics(ctx, in.Project, in.SessionID, func(metrics *MemoryMetrics) {
+	engine.recordMetrics(ctx, in.Project, in.SessionID, func(metrics *MemoryMetrics) {
 		metrics.PersistedHistoryTrimCount += max(0, persistedTrimCount)
-	}); metricsErr != nil {
-		if engine.inTransaction() {
-			return errors.Wrap(metricsErr, "update transactional turn metrics")
-		}
-		// Metrics must not break persistence.
-	}
+	})
 
 	meta.Version = 1
 	meta.LatestTurnID = in.TurnID
