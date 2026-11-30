@@ -14,6 +14,12 @@ func (engine *StandardEngine) AfterTurn(ctx context.Context, in AfterTurnInput) 
 		return errors.Wrap(err, "validate after-turn input")
 	}
 
+	if engine.hasTransactionBackend() {
+		return engine.transaction(ctx, in.Project, in.SessionID, func(bound *StandardEngine) error {
+			return bound.AfterTurn(ctx, in)
+		})
+	}
+
 	conversation, err := normalizeAfterTurnConversation(in)
 	if err != nil {
 		return errors.Wrap(err, "normalize after-turn conversation")
@@ -239,7 +245,7 @@ func (engine *StandardEngine) processTurnFacts(
 	if metricsErr := engine.mutateMetrics(ctx, in.Project, in.SessionID, func(metrics *MemoryMetrics) {
 		metrics.DedupeSkipCount += mutationPlan.DedupeSkipCount
 	}); metricsErr != nil {
-		if engine.strictPersistence {
+		if engine.inTransaction() {
 			return ActiveFactsIndex{}, errors.Wrap(metricsErr, "update transactional fact metrics")
 		}
 		// Metrics must not break persistence.
@@ -259,7 +265,7 @@ func (engine *StandardEngine) finalizeAfterTurn(
 	persistedTrimCount int,
 ) error {
 	watermarks, watermarkErr := engine.loadWatermarks(ctx, in.Project, in.SessionID)
-	if watermarkErr != nil && engine.strictPersistence {
+	if watermarkErr != nil && engine.inTransaction() {
 		return errors.Wrap(watermarkErr, "load transactional turn watermarks")
 	}
 	if watermarkErr == nil {
@@ -273,14 +279,14 @@ func (engine *StandardEngine) finalizeAfterTurn(
 		watermarks.ActiveFactCount = len(activeIndex.Facts)
 		if err := engine.writeWatermarks(
 			ctx, in.Project, in.SessionID, watermarks,
-		); err != nil && engine.strictPersistence {
+		); err != nil && engine.inTransaction() {
 			return errors.Wrap(err, "write transactional turn watermarks")
 		}
 	}
 	if metricsErr := engine.mutateMetrics(ctx, in.Project, in.SessionID, func(metrics *MemoryMetrics) {
 		metrics.PersistedHistoryTrimCount += max(0, persistedTrimCount)
 	}); metricsErr != nil {
-		if engine.strictPersistence {
+		if engine.inTransaction() {
 			return errors.Wrap(metricsErr, "update transactional turn metrics")
 		}
 		// Metrics must not break persistence.

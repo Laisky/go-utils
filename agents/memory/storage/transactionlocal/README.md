@@ -1,7 +1,7 @@
 # Transactional local memory storage (Linux)
 
 `transactionlocal.NewEngine(local.Config{RootDir: dedicatedRoot})` is an opt-in
-backend for `memory.NewTransactionalEngine`. Existing `local.NewEngine`, MCP
+backend for `memory.NewEngine`. Existing `local.NewEngine`, MCP
 adapters, `memory.NewEngine`, paths inside each project, and JSON/JSONL formats
 are unchanged. The new backend deliberately uses a separate root layout.
 
@@ -105,7 +105,7 @@ instead of adopting this adapter.
    `generation-import` (no newline), synchronize the files and directories, and
    keep the old root unchanged. A provider-native migration can instead copy
    files through one transaction view.
-3. Switch every participant to this adapter and `memory.NewTransactionalEngine`.
+3. Switch every participant to this adapter and `memory.NewEngine`.
    Do not point legacy local/MCP writers at an internal generation. Mixed
    transactional and legacy writers cannot share a destination safely.
 4. For rollback, stop all participants, read the current pointer, and copy that

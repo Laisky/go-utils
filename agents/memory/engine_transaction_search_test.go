@@ -77,17 +77,16 @@ func TestBeforeTurnSearchFailureContract(t *testing.T) {
 			t.Run(api+"/"+state, func(t *testing.T) {
 				backend := newTurnBackend(t)
 				conf := recoveryConfig()
-				seed, err := NewTransactionalEngine(backend, conf)
+				seed, err := NewEngine(backend, conf)
 				require.NoError(t, err)
 				require.NoError(t, seed.AfterTurn(t.Context(), recoveryInput("one")))
 				before := turnSnapshot(t, backend)
 				fault := &beforeTurnSearchBackend{TransactionalEngine: backend, fail: fail}
-				var engine Engine
-				if transactional {
-					engine, err = NewTransactionalEngine(fault, conf)
-				} else {
-					engine, err = NewEngine(fault, conf)
+				var backendView storageengine.Engine = fault
+				if !transactional {
+					backendView = &struct{ storageengine.Engine }{fault}
 				}
+				engine, err := NewEngine(backendView, conf)
 				require.NoError(t, err)
 				current := recoveryInput("query").InputItems
 				current[0].Content[0].Text = "one"

@@ -18,6 +18,11 @@ import (
 // Summary refresh also proceeds after an ordinary consolidation failure.
 // Consolidation and the success timestamp require all preceding stages to succeed.
 func (engine *StandardEngine) RunMaintenance(ctx context.Context, project, sessionID string) error {
+	if engine.hasTransactionBackend() {
+		return engine.transaction(ctx, project, sessionID, func(bound *StandardEngine) error {
+			return bound.RunMaintenance(ctx, project, sessionID)
+		})
+	}
 	if strings.TrimSpace(project) == "" {
 		return errors.Errorf("project is required")
 	}

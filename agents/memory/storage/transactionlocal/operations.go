@@ -50,7 +50,7 @@ func (view *transactionView) Write(
 	return err
 }
 
-// Write performs the local storage operation under the shared filesystem lock.
+// Write performs the local storage operation under the exclusive filesystem lock.
 func (engine *Engine) Write(
 	ctx context.Context, project, path, content string, mode storage.WriteMode, offset int64,
 ) error {
@@ -148,7 +148,7 @@ func (view *transactionView) Delete(ctx context.Context, project, path string, r
 	return err
 }
 
-// Delete performs the local storage operation under the shared filesystem lock.
+// Delete performs the local storage operation under the exclusive filesystem lock.
 func (engine *Engine) Delete(ctx context.Context, project, path string, recursive bool) error {
 	return engine.Transaction(ctx, project, "", func(backend storage.Engine) error {
 		return backend.Delete(ctx, project, path, recursive)

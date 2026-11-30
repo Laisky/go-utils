@@ -47,7 +47,7 @@ func TestTransactionalManagementValidatesBeforeBackend(t *testing.T) {
 			for _, operation := range []string{"maintenance", "consolidation", "summary"} {
 				t.Run(operation, func(t *testing.T) {
 					backend := &admissionTransactionBackend{Engine: newMemoryStorageMock()}
-					engine, err := NewTransactionalEngine(backend, recoveryConfig())
+					engine, err := NewEngine(backend, recoveryConfig())
 					require.NoError(t, err)
 					switch operation {
 					case "maintenance":
@@ -66,7 +66,7 @@ func TestTransactionalManagementValidatesBeforeBackend(t *testing.T) {
 	for _, path := range []string{"/", "/memory/bob", "/memory/alice-other", "/memory/alice/../bob", "memory/alice"} {
 		t.Run(path, func(t *testing.T) {
 			backend := &admissionTransactionBackend{Engine: newMemoryStorageMock()}
-			engine, err := NewTransactionalEngine(backend, recoveryConfig())
+			engine, err := NewEngine(backend, recoveryConfig())
 			require.NoError(t, err)
 			out, err := engine.ListDirWithAbstract(t.Context(), "demo", "alice", path, 2, 5)
 			require.Error(t, err)
@@ -82,7 +82,7 @@ func TestTransactionalManagementRetainsValidInputs(t *testing.T) {
 	for _, operation := range []string{"maintenance", "consolidation", "summary"} {
 		t.Run(operation, func(t *testing.T) {
 			backend := &admissionTransactionBackend{Engine: newMemoryStorageMock()}
-			engine, err := NewTransactionalEngine(backend, recoveryConfig())
+			engine, err := NewEngine(backend, recoveryConfig())
 			require.NoError(t, err)
 			switch operation {
 			case "maintenance":
@@ -114,7 +114,7 @@ func TestTransactionalSummaryDeadlineAtAdmission(t *testing.T) {
 		deadline, bounded = ctx.Deadline()
 		return errors.New("admission observation complete")
 	}
-	engine, err := NewTransactionalEngine(backend, recoveryConfig())
+	engine, err := NewEngine(backend, recoveryConfig())
 	require.NoError(t, err)
 	started := time.Now()
 	out, err := engine.ListDirWithAbstract(t.Context(), "demo", "alice", "", 1, 1)
@@ -131,7 +131,7 @@ func TestTransactionalSummaryBackendWaitCancellation(t *testing.T) {
 	backend := &admissionTransactionBackend{Engine: newMemoryStorageMock()}
 	entered := make(chan struct{})
 	backend.enter = func(ctx context.Context) error { close(entered); <-ctx.Done(); return errors.WithStack(ctx.Err()) }
-	engine, err := NewTransactionalEngine(backend, recoveryConfig())
+	engine, err := NewEngine(backend, recoveryConfig())
 	require.NoError(t, err)
 	guard, stop := context.WithTimeout(t.Context(), 5*time.Second)
 	defer stop()

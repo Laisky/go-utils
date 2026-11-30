@@ -1,23 +1,21 @@
 # Transactional memory lifecycle
 
-`NewEngine` retains the historical independent-write behavior and storage format.
-A successful sequential replay is suppressed while its TurnID remains in the
-bounded `ProcessedTurnIDs` list, but partially failed writes and concurrent
-writers are not recoverable with that API alone. A mutex around one engine does
-not solve process crashes or independent clients. Existing local and MCP storage
-implementations do not become transactional automatically.
+**Delivery status:** one public memory engine now selects the transaction
+boundary when its storage implements `storage.TransactionalEngine`. The
+ordinary local and MCP storage adapters do not yet implement that contract;
+their existing independent writes are not safe for concurrent or interrupted
+turns. This is an intermediate revision, not a complete fix for issue #145.
 
-For durable atomic turns, explicitly use `memory.NewTransactionalEngine` with a
-`storage.TransactionalEngine`. The constructor rejects backends that lack this
-capability. `storage/transactionlocal` supplies a Linux implementation for a
-local filesystem supporting `flock`, atomic rename, and file/directory `fsync`:
+The Linux `storage/transactionlocal` reference backend demonstrates the
+boundary on a private test root with `flock`, atomic rename and file/directory
+`fsync`. It is not the production migration path.
 
 ```go
 backend, err := transactionlocal.NewEngine(local.Config{RootDir: "/data/memory-tx"})
 if err != nil {
     return err
 }
-engine, err := memory.NewTransactionalEngine(backend, memory.Config{})
+engine, err := memory.NewEngine(backend, memory.Config{})
 if err != nil {
     return err
 }
@@ -34,7 +32,9 @@ Calls on independent engine/backend instances coordinate through the backend.
 The local backend serializes mutations across the entire destination, a stronger
 boundary than one session. A mutable transaction opens its current snapshot
 without copying and stages a private generation only at its first mutation.
-No-mutation calls do not copy, sync or publish a generation. The optional
+Mutable no-op calls do not copy or republish a generation. If they see a
+published pointer, they confirm its directory durability before acknowledging
+success; ordinary read-only snapshots do not perform this barrier. The optional
 `storage.ReadTransactionalEngine` capability provides shared read-only snapshots;
 its views reject mutations. `ListDirWithAbstract` remains a lazy mutable
 transaction because missing abstracts may legitimately be created. Model-assisted callbacks run inside that boundary and must honor
@@ -160,6 +160,53 @@ Upgrade all participating transactionlocal writers together. Earlier revisions
 retain their known failure-state limitation; portable rollback/recovery uses a
 quiescent verified active-generation export, not inferred ownership of siblings.
 See the backend README for sealed-record, partial-write and physical-identity
-backup limits. The legacy `NewEngine` continues best-effort Search on BeforeTurn;
-`NewTransactionalEngine` aborts on a storage Search error and returns no prepared
-input or committed recall metrics.
+backup limits. For BeforeTurn, the full prompt is preserved while retrieval uses a separate,
+UTF-8-safe query capped at 4,096 bytes. Known local/MCP optional Search budget
+exhaustion does not abort model input assembly. Other transaction-bound Search
+failures, and failures of required record reads or writes, still abort rather
+than committing partial state.
+
+## Remaining release gates for #145
+
+Keep `memory.NewEngine`, `local.NewEngine`, `mcp.NewEngine`, and their existing
+configuration and return types. `storage.FromFilesStorage` and the general
+`agents/files.Storage` interface also serve non-memory callers; do not add
+mandatory memory-specific methods to that interface. The intermediate
+compatibility path is not permission to ship independent writes as safe.
+Remove it from memory mutation admission once the supported adapters are live,
+and give unsupported custom adapters an explicit capability diagnostic.
+
+**Local.** Use the existing configured root and scope staging to the affected
+project, not the entire root. Keep existing project/file operations participating
+in the same lock and recovery mechanism, including maintenance. A versioned
+private journal or manifest must have a namespace disjoint from valid legacy
+projects. Validate lock, ownership, and data before publishing; retain original
+data until the new state is proven complete and durable. A restart must reconcile
+each recorded intermediate state without assuming a directory name proves
+ownership. Require old processes to be quiescent before opening the upgraded
+root. Rollback means stop new writers and verify an export of the latest
+committed state before restoring old layout, not blindly starting a legacy writer.
+Qualify the chosen cross-process lock, file publication and durability primitives
+on native Linux, macOS and Windows before changing defaults.
+
+**Remote.** The FileIO server is [Laisky/laisky-blog-graphql](https://github.com/Laisky/laisky-blog-graphql/tree/40b19c42cf75884cf5d94a08bcb02db604d9b5c4).
+Its [memory lifecycle service](https://github.com/Laisky/laisky-blog-graphql/blob/40b19c42cf75884cf5d94a08bcb02db604d9b5c4/internal/mcp/memory/service.go)
+puts the request guard in a session SQL transaction, but the
+[storage adapter](https://github.com/Laisky/laisky-blog-graphql/blob/40b19c42cf75884cf5d94a08bcb02db604d9b5c4/internal/mcp/memory/storage_adapter.go)
+delegates calls to FileIO individually. A FileIO
+[write](https://github.com/Laisky/laisky-blog-graphql/blob/40b19c42cf75884cf5d94a08bcb02db604d9b5c4/internal/mcp/files/service_write_delete.go)
+uses its own tenant mutation transaction. These boundaries do not commit
+the files together with the guard. For the server-native lifecycle, make
+the adapter participate in one database transaction with the guard and
+underlying FileIO changes. For SDK clients passing an MCP storage adapter
+to `memory.NewEngine`, negotiate a bounded revision-checked mutation batch:
+read a stable revision, stage locally, then atomically check revisions and apply
+all changes along with an immutable operation receipt in one database commit.
+Reuse the FileIO tenant lock and physical-project authorization and ensure
+ordinary FileIO writers advance the same revision. On response loss reconcile
+the same authenticated operation ID; distinguish committed, aborted and unknown.
+Do not expose a client-side multi-tool fallback. Ship the server capability before
+the SDK relies on it; refresh cached schemas, test independent clients against
+the real server, and retain the existing data schema and bounded TurnID contract.
+There is no server implementation or deployed attestation of that contract in
+this revision.

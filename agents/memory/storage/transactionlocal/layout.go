@@ -39,8 +39,8 @@ func generationName(name string) bool {
 // A validated current pointer explicitly identifies its active generation,
 // including historical/imported names. Unreferenced recognized temporary entries
 // are type/owner checked and preserved, because their names do not prove garbage.
-func (engine *Engine) validateLayout() (result error) {
-	lock, err := engine.acquireShared(context.Background())
+func (engine *Engine) validateLayout(ctx context.Context) (result error) {
+	lock, err := engine.acquireShared(ctx)
 	if err != nil {
 		return err
 	}

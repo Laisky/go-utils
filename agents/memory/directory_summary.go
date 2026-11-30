@@ -38,6 +38,14 @@ func (engine *StandardEngine) ListDirWithAbstract(
 	if err != nil {
 		return nil, err
 	}
+	if engine.hasTransactionBackend() {
+		ctx, cancel := context.WithTimeout(ctx, summaryTimeout)
+		defer cancel()
+		run := func(bound *StandardEngine) ([]DirectorySummary, error) {
+			return bound.ListDirWithAbstract(ctx, project, sessionID, root, depth, limit)
+		}
+		return transactionResult(ctx, engine, project, sessionID, run)
+	}
 	if depth <= 0 {
 		depth = 8
 	}

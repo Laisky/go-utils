@@ -133,11 +133,9 @@ type Config struct {
 
 // StandardEngine is a storage-backed implementation of Engine.
 type StandardEngine struct {
-	// strictPersistence makes transactional operations reject best-effort metadata failures.
-	strictPersistence bool
-	storage           storageengine.Engine
-	heuristic         HeuristicClient
-	conf              Config
+	storage   storageengine.Engine
+	heuristic HeuristicClient
+	conf      Config
 }
 
 // HeuristicClient defines model-assisted memory processing for heuristic tasks.
@@ -169,9 +167,9 @@ type HeuristicFactResult struct {
 }
 
 // NewEngine creates a standard memory engine with pluggable storage backend.
-// Its independent writes do not provide crash recovery or concurrent turn
-// isolation. Use NewTransactionalEngine with a capable backend when those
-// guarantees are required; all writers must follow its migration requirements.
+// It uses one durable boundary per lifecycle operation when the backend supports
+// transactions. Older storage backends still use independent writes and are not
+// qualified for durable concurrent turns; see docs/memory-transactions.md.
 func NewEngine(storage storageengine.Engine, conf Config) (*StandardEngine, error) {
 	return newStandardEngine(storage, conf)
 }

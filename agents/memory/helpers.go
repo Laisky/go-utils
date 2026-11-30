@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Laisky/errors/v2"
 	"github.com/klauspost/compress/zstd"
@@ -104,6 +106,46 @@ func extractInputText(items []ResponseItem) string {
 	}
 
 	return strings.Join(parts, "\n")
+}
+
+// memoryRecallQuery derives a bounded UTF-8 query independently of model input.
+func memoryRecallQuery(items []ResponseItem) string {
+	const limit = 4096
+	var query strings.Builder
+	full := false
+	appendText := func(text string) {
+		if full || strings.TrimSpace(text) == "" {
+			return
+		}
+		if query.Len() > 0 {
+			query.WriteByte('\n')
+		} else {
+			text = strings.TrimLeftFunc(text, unicode.IsSpace)
+		}
+		remaining := limit - query.Len()
+		if len(text) > remaining {
+			end := remaining
+			for end > 0 && !utf8.RuneStart(text[end]) {
+				end--
+			}
+			query.WriteString(text[:end])
+			// Stop here, even when a partial rune left one or more unused bytes.
+			full = true
+			return
+		}
+		query.WriteString(text)
+		full = query.Len() == limit
+	}
+	for _, item := range items {
+		for _, part := range item.Content {
+			appendText(part.Text)
+		}
+		appendText(item.Output)
+		if full {
+			break
+		}
+	}
+	return strings.TrimSpace(query.String())
 }
 
 // estimateTokens estimates token count conservatively from response items and returns estimated tokens.

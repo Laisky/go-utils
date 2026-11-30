@@ -2,9 +2,9 @@
 
 Tracking issue: https://github.com/Laisky/go-utils/issues/145
 
-## Explicit transactional remedy
+## Transactional backend boundary
 
-`NewTransactionalEngine` requires `storage.TransactionalEngine`, whose callback
+`NewEngine` uses an atomic boundary when storage implements `storage.TransactionalEngine`, whose callback
 provides an isolated view with atomic durable commit and cross-client
 serialization. The supplied Linux `storage/transactionlocal` adapter implements
 that contract using a kernel filesystem lock and copy-on-write generations with
@@ -12,8 +12,8 @@ an atomically published, synchronized pointer. An interface or process-local
 mutex alone is not the remedy.
 
 All lifecycle and management operations, including BeforeTurn compaction, use
-the same transaction boundary. Every storage operation error aborts the call,
-including errors historical code treats as best effort. A failed turn publishes
+the same transaction boundary. Required storage-operation failures abort the
+call. Known optional Search budget exhaustion does not invalidate model input. A failed turn publishes
 neither partial events nor an early processed marker. A post-commit lost
 acknowledgement for AfterTurn is resolved by retrying the same retained TurnID.
 Other operations do not gain exactly-once invocation semantics: inspect the
@@ -36,7 +36,8 @@ service invocations are not made exactly once by a storage transaction.
 
 ## Legacy and remote limits
 
-`NewEngine` retains independent-write behavior. Its successful sequential replay
+Without a transaction-capable backend, `NewEngine` retains independent-write
+behavior. Its successful sequential replay
 suppression lasts only while the TurnID remains in `ProcessedTurnIDs`, bounded
 by `MaxProcessedTurns`. Partial failures, uncertain append acknowledgements and
 independent concurrent engines may duplicate events or lose updates. A nil

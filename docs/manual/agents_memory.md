@@ -535,9 +535,9 @@ host (there is no implicit loopback exception). The built-in client only follows
 | `InputItems`        | No       | Legacy input path. When callers pass `BeforeTurnOutput.InputItems`, engine strips generated `<memory_reference>` blocks and trims a replayed recent-context prefix before persisting turn delta. |
 | `OutputItems`       | No       | Model output items to persist as turn events.                                                                                                                                                    |
 
-For atomic persistence with a capable backend, use the explicit
-[`NewTransactionalEngine`](../memory-transactions.md) API. The following limitation
-applies to the unchanged `NewEngine` API.
+`NewEngine` uses [a transaction-capable backend](../memory-transactions.md)
+when one is supplied. The following limitation applies to storage without
+that capability, including the existing local and MCP adapters.
 
 **Persistence limitation:** `AfterTurn` suppresses a sequential repeat of a
 successfully recorded turn only while its `TurnID` remains in
@@ -761,8 +761,8 @@ Compatibility behavior:
     - Exact active facts are loaded from `indexes/active_facts.json` when present.
 3. Load bounded insight recall from `/insights/...`
 4. Search related chunks via storage `Search`
-    - With `NewEngine`, Search retrieval is best-effort: search errors are ignored and request assembly continues.
-    - With [`NewTransactionalEngine`](../memory-transactions.md), a Search error aborts the transaction. `BeforeTurn` returns an error without prepared input, and none of its mutations, including recall metrics, are committed.
+    - Retrieval uses a separate, UTF-8-safe query of at most 4,096 bytes. Without transaction support, Search errors remain best effort.
+    - With [transaction-capable storage](../memory-transactions.md), a Search failure other than known optional budget exhaustion aborts the transaction. `BeforeTurn` returns an error without prepared input, and none of its mutations, including recall metrics, are committed.
 5. Remove duplicate engine-recalled recent items already present in caller history/current items
 6. Build memory block + caller history + recent context + current input
 7. Estimate token load
@@ -785,9 +785,9 @@ From `agents/memory/storage/local` implementation:
 
 ### 10.2 `AfterTurn`
 
-For atomic persistence with a capable backend, use the explicit
-[`NewTransactionalEngine`](../memory-transactions.md) API. The following limitation
-applies to the unchanged `NewEngine` API.
+`NewEngine` uses [a transaction-capable backend](../memory-transactions.md)
+when one is supplied. The following limitation applies to storage without
+that capability, including the existing local and MCP adapters.
 
 **Persistence limitation:** `AfterTurn` suppresses a sequential repeat of a
 successfully recorded turn only while its `TurnID` remains in

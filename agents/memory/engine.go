@@ -96,6 +96,13 @@ func (engine *StandardEngine) BeforeTurn(ctx context.Context, in BeforeTurnInput
 		return BeforeTurnOutput{}, errors.Wrap(err, "validate before-turn input")
 	}
 
+	if engine.hasTransactionBackend() {
+		run := func(bound *StandardEngine) (BeforeTurnOutput, error) {
+			return bound.BeforeTurn(ctx, in)
+		}
+		return transactionResult(ctx, engine, in.Project, in.SessionID, run)
+	}
+
 	conversation, convErr := normalizeBeforeTurnConversation(in)
 	if convErr != nil {
 		return BeforeTurnOutput{}, errors.Wrap(convErr, "normalize before-turn conversation")
@@ -106,7 +113,7 @@ func (engine *StandardEngine) BeforeTurn(ctx context.Context, in BeforeTurnInput
 		return BeforeTurnOutput{}, errors.Wrap(contextErr, "load context events")
 	}
 
-	query := strings.TrimSpace(extractInputText(conversation.CurrentItems))
+	query := memoryRecallQuery(conversation.CurrentItems)
 
 	facts, factsErr := engine.loadRecallFacts(ctx, in.Project, in.SessionID, query)
 	if factsErr != nil {
@@ -182,7 +189,7 @@ func (engine *StandardEngine) BeforeTurn(ctx context.Context, in BeforeTurnInput
 		metrics.InsightRecallCount += len(insightIDs)
 		metrics.PromptDuplicateDropCount += droppedRecent
 	}); metricsErr != nil {
-		if engine.strictPersistence {
+		if engine.inTransaction() {
 			return BeforeTurnOutput{}, errors.Wrap(metricsErr, "update transactional recall metrics")
 		}
 		// Metrics must not break the hot path.
@@ -210,7 +217,7 @@ func (engine *StandardEngine) compactBeforeTurnContext(
 		contextEvents,
 		maxInputTok,
 	); err != nil {
-		if engine.strictPersistence {
+		if engine.inTransaction() {
 			return nil, false, errors.Wrap(err, "prepare compacted context")
 		}
 		return nil, false, nil
@@ -218,7 +225,7 @@ func (engine *StandardEngine) compactBeforeTurnContext(
 
 	refreshedContext, err := engine.loadContextEventsWithFallback(ctx, project, sessionID)
 	if err != nil {
-		if engine.strictPersistence {
+		if engine.inTransaction() {
 			return nil, false, errors.Wrap(err, "prepare compacted context")
 		}
 		return nil, false, nil
@@ -302,13 +309,13 @@ func (engine *StandardEngine) compactRuntimeContext(
 	}
 
 	meta, loadErr := engine.loadMeta(ctx, project, sessionID)
-	if loadErr != nil && engine.strictPersistence {
+	if loadErr != nil && engine.inTransaction() {
 		return errors.Wrap(loadErr, "load transactional compaction metadata")
 	}
 	if loadErr == nil {
 		meta.LastCompactAt = nowRFC3339
 		meta.UpdatedAt = nowRFC3339
-		if err := engine.writeMeta(ctx, project, sessionID, meta); err != nil && engine.strictPersistence {
+		if err := engine.writeMeta(ctx, project, sessionID, meta); err != nil && engine.inTransaction() {
 			return errors.Wrap(err, "write transactional compaction metadata")
 		}
 	}

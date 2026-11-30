@@ -21,7 +21,7 @@ func TestTransactionalConsolidationLostAcknowledgementDeduplicates(t *testing.T)
 			backend := newTurnBackend(t)
 			now := recoveryTime
 			conf := Config{TimeNow: func() time.Time { return now }, ConsolidationMinEvents: 2}
-			seed, err := NewTransactionalEngine(backend, conf)
+			seed, err := NewEngine(backend, conf)
 			require.NoError(t, err)
 			writePreference := func(turn, text string) {
 				t.Helper()
@@ -32,7 +32,7 @@ func TestTransactionalConsolidationLostAcknowledgementDeduplicates(t *testing.T)
 			writePreference("one", "I prefer concise answers.")
 			writePreference("two", "I prefer concise answers for status updates.")
 			faulty := &turnFaultBackend{TransactionalEngine: backend, loseAck: loseAck}
-			first, err := NewTransactionalEngine(faulty, conf)
+			first, err := NewEngine(faulty, conf)
 			require.NoError(t, err)
 			err = first.RunConsolidation(t.Context(), recoveryProject, recoverySession)
 			if loseAck {
@@ -50,7 +50,7 @@ func TestTransactionalConsolidationLostAcknowledgementDeduplicates(t *testing.T)
 			require.Equal(t, 1, metrics.ConsolidationRunCount)
 			committed := turnSnapshot(t, backend)
 			now = now.Add(24 * time.Hour)
-			retry, err := NewTransactionalEngine(backend, conf)
+			retry, err := NewEngine(backend, conf)
 			require.NoError(t, err)
 			for range 3 {
 				require.NoError(t, retry.RunConsolidation(t.Context(), recoveryProject, recoverySession))

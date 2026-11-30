@@ -38,7 +38,17 @@ var _ storage.TransactionalEngine = (*Engine)(nil)
 // NewEngine opens a dedicated transaction root using local storage configuration.
 // The root must be private to cooperating transactionlocal users on a local
 // filesystem supporting flock, atomic rename, and file/directory fsync.
-func NewEngine(conf local.Config) (engine *Engine, result error) {
+func NewEngine(conf local.Config) (*Engine, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return newEngine(ctx, conf)
+}
+
+// newEngine opens the root and bounds layout admission with the caller context.
+func newEngine(ctx context.Context, conf local.Config) (engine *Engine, result error) {
+	if err := ctx.Err(); err != nil {
+		return nil, errors.Wrap(err, "open transaction storage")
+	}
 	if strings.TrimSpace(conf.RootDir) == "" {
 		return nil, errors.New("root_dir is required")
 	}
@@ -75,7 +85,7 @@ func NewEngine(conf local.Config) (engine *Engine, result error) {
 	if err = syncCreatedDirectories(created, syncDirectory); err != nil {
 		return nil, err
 	}
-	if err = engine.validateLayout(); err != nil {
+	if err = engine.validateLayout(ctx); err != nil {
 		return nil, err
 	}
 	return engine, nil
@@ -241,6 +251,16 @@ func (engine *Engine) Transaction(
 		return err
 	}
 	if view.staged == "" {
+		if current == "" {
+			return nil
+		}
+		// A replay can observe a pointer whose publishing process failed its
+		// final directory barrier. Confirm durability before acknowledging it.
+		published = true
+		if err = engine.syncPublishedDirectory(); err != nil {
+			return errors.Wrap(err, "visible commit durability uncertain")
+		}
+		durable = true
 		return nil
 	}
 	staged := view.staged

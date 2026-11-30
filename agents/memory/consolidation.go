@@ -14,6 +14,11 @@ import (
 
 // RunConsolidation derives observations from raw events and fact history to write bounded insight records.
 func (engine *StandardEngine) RunConsolidation(ctx context.Context, project, sessionID string) error {
+	if engine.hasTransactionBackend() {
+		return engine.transaction(ctx, project, sessionID, func(bound *StandardEngine) error {
+			return bound.RunConsolidation(ctx, project, sessionID)
+		})
+	}
 	if strings.TrimSpace(project) == "" {
 		return errors.Errorf("project is required")
 	}
@@ -67,7 +72,7 @@ func (engine *StandardEngine) RunConsolidation(ctx context.Context, project, ses
 	}
 
 	watermarks, err := engine.loadWatermarks(ctx, project, sessionID)
-	if err != nil && engine.strictPersistence {
+	if err != nil && engine.inTransaction() {
 		return errors.Wrap(err, "load transactional consolidation watermarks")
 	}
 	if err == nil {
@@ -76,7 +81,7 @@ func (engine *StandardEngine) RunConsolidation(ctx context.Context, project, ses
 		watermarks.InsightCount += len(newInsights)
 		if writeErr := engine.writeWatermarks(
 			ctx, project, sessionID, watermarks,
-		); writeErr != nil && engine.strictPersistence {
+		); writeErr != nil && engine.inTransaction() {
 			return errors.Wrap(writeErr, "write transactional consolidation watermarks")
 		}
 	}
@@ -84,7 +89,7 @@ func (engine *StandardEngine) RunConsolidation(ctx context.Context, project, ses
 		metrics.ConsolidationRunCount++
 		metrics.ConsolidationLagEvents = len(rawEvents)
 	}); metricsErr != nil {
-		if engine.strictPersistence {
+		if engine.inTransaction() {
 			return errors.Wrap(metricsErr, "update transactional consolidation metrics")
 		}
 		// Metrics must not break consolidation.

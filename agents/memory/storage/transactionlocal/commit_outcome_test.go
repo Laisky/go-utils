@@ -51,7 +51,7 @@ func TestTransactionPublicationOutcome(t *testing.T) {
 		require.Equal(t, "new", body, "published state must be complete")
 	}
 	// A failed callback is an abort, never a post-publication outcome, and a
-	// no-mutation callback never reaches the injected publication/fsync operation.
+	// mutable no-op on a visible generation still requires a durability barrier.
 	err = engine.Transaction(ctx, "p", "s", func(view storage.Engine) error {
 		if err := view.Write(ctx, "p", "/first", "aborted", storage.WriteModeTruncate, 0); err != nil {
 			return err
@@ -61,8 +61,8 @@ func TestTransactionPublicationOutcome(t *testing.T) {
 	require.ErrorContains(t, err, "callback abort")
 	_, published = storage.PublishedCommit(err)
 	require.False(t, published)
-	require.NoError(t, engine.Transaction(ctx, "p", "s", func(storage.Engine) error { return nil }))
-	require.Equal(t, 1, syncCalls)
+	require.ErrorIs(t, engine.Transaction(ctx, "p", "s", func(storage.Engine) error { return nil }), injected)
+	require.Equal(t, 2, syncCalls)
 	body, err := reopened.Read(ctx, "p", "/first", 0, -1)
 	require.NoError(t, err)
 	require.Equal(t, "new", body)

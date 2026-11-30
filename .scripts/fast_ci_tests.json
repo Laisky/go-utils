@@ -109,6 +109,18 @@
         "goos": [
           "linux"
         ]
+      },
+      {
+        "name": "TestBeforeTurnPreservesLargePrompt",
+        "goos": [
+          "linux"
+        ]
+      },
+      {
+        "name": "TestBeforeTurnSearchBudgetIsOptional",
+        "goos": [
+          "linux"
+        ]
       }
     ]
   },
@@ -118,6 +130,8 @@
       "TestTransactionReadOnlyDoesNotStage",
       "TestTransactionPreservesUntouchedTimestamps",
       "TestTransactionPublicationOutcome",
+      "TestVisibleReplayRequiresDurability",
+      "TestEmptyReadDoesNotChangeLayout",
       "TestTransactionRootWritePermissions",
       "TestTransactionPreservesUnrelatedPrefixedData",
       "TestTransactionPreservesCrashLeftovers",

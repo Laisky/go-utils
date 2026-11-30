@@ -115,7 +115,7 @@ func assertTurnState(t *testing.T, backend storageengine.Engine, turns []string)
 // recovery after every write, including ignored metrics/watermark failures.
 func TestTransactionalTurnEveryWriteFailure(t *testing.T) {
 	baseline := &turnFaultBackend{TransactionalEngine: newTurnBackend(t)}
-	engine, err := NewTransactionalEngine(baseline, recoveryConfig())
+	engine, err := NewEngine(baseline, recoveryConfig())
 	require.NoError(t, err)
 	require.NoError(t, engine.AfterTurn(context.Background(), recoveryInput("one")))
 	require.Positive(t, baseline.writes)
@@ -125,13 +125,13 @@ func TestTransactionalTurnEveryWriteFailure(t *testing.T) {
 				backend := newTurnBackend(t)
 				before := turnSnapshot(t, backend)
 				fault := &turnFaultBackend{TransactionalEngine: backend, failAt: at, afterApply: after}
-				engine, err := NewTransactionalEngine(fault, recoveryConfig())
+				engine, err := NewEngine(fault, recoveryConfig())
 				require.NoError(t, err)
 				require.ErrorContains(t, engine.AfterTurn(context.Background(), recoveryInput("one")), "injected turn write failure")
 				require.GreaterOrEqual(t, fault.writes, at, "fault must actually fire")
 				require.Equal(t, before, turnSnapshot(t, backend), "failed turn must publish nothing")
 				// A fresh engine must recover, without any process-local recovery state.
-				retry, err := NewTransactionalEngine(backend, recoveryConfig())
+				retry, err := NewEngine(backend, recoveryConfig())
 				require.NoError(t, err)
 				require.NoError(t, retry.AfterTurn(context.Background(), recoveryInput("one")))
 				assertTurnState(t, backend, []string{"one"})
@@ -145,11 +145,11 @@ func TestTransactionalTurnEveryWriteFailure(t *testing.T) {
 func TestTransactionalTurnCommitAcknowledgementLost(t *testing.T) {
 	backend := newTurnBackend(t)
 	faulty := &turnFaultBackend{TransactionalEngine: backend, loseAck: true}
-	first, err := NewTransactionalEngine(faulty, recoveryConfig())
+	first, err := NewEngine(faulty, recoveryConfig())
 	require.NoError(t, err)
 	require.ErrorContains(t, first.AfterTurn(context.Background(), recoveryInput("one")), "lost commit acknowledgement")
 	assertTurnState(t, backend, []string{"one"})
-	second, err := NewTransactionalEngine(backend, recoveryConfig())
+	second, err := NewEngine(backend, recoveryConfig())
 	require.NoError(t, err)
 	require.NoError(t, second.AfterTurn(context.Background(), recoveryInput("one")))
 	assertTurnState(t, backend, []string{"one"})
@@ -165,9 +165,9 @@ func TestTransactionalTurnConcurrentInstances(t *testing.T) {
 			require.NoError(t, err)
 			secondBackend, err := transactionlocal.NewEngine(local.Config{RootDir: root})
 			require.NoError(t, err)
-			first, err := NewTransactionalEngine(firstBackend, recoveryConfig())
+			first, err := NewEngine(firstBackend, recoveryConfig())
 			require.NoError(t, err)
-			second, err := NewTransactionalEngine(secondBackend, recoveryConfig())
+			second, err := NewEngine(secondBackend, recoveryConfig())
 			require.NoError(t, err)
 			turns := []string{"one", "two"}
 			if same {
@@ -194,7 +194,7 @@ func TestTransactionalTurnConcurrentInstances(t *testing.T) {
 // output and exercises the legacy reader against transactionally committed data.
 func TestTransactionalTurnRecordCompatibility(t *testing.T) {
 	backend := newTurnBackend(t)
-	tx, err := NewTransactionalEngine(backend, recoveryConfig())
+	tx, err := NewEngine(backend, recoveryConfig())
 	require.NoError(t, err)
 	legacyBackend := newMemoryStorageMock()
 	legacy, err := NewEngine(legacyBackend, recoveryConfig())
@@ -241,14 +241,14 @@ func TestTransactionalTurnCompactionAndMaintenance(t *testing.T) {
 	backend := newTurnBackend(t)
 	conf := recoveryConfig()
 	conf.RecentContextItems = 1
-	seed, err := NewTransactionalEngine(backend, conf)
+	seed, err := NewEngine(backend, conf)
 	require.NoError(t, err)
 	for _, turn := range []string{"one", "two", "three"} {
 		require.NoError(t, seed.AfterTurn(context.Background(), recoveryInput(turn)))
 	}
 	blocker := &blockingTurnHeuristic{entered: make(chan struct{}), release: make(chan struct{})}
 	conf.HeuristicClient = blocker
-	writer, err := NewTransactionalEngine(backend, conf)
+	writer, err := NewEngine(backend, conf)
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -285,13 +285,11 @@ func TestTransactionalTurnCompactionAndMaintenance(t *testing.T) {
 	require.ElementsMatch(t, []string{"one", "two", "three", "four"}, meta.ProcessedTurnIDs)
 }
 
-// TestTransactionalEngineRequiresCapability leaves legacy backends explicitly
-// unsupported and rejects canceled transactions without publishing state.
-func TestTransactionalEngineRequiresCapability(t *testing.T) {
-	_, err := NewTransactionalEngine(newMemoryStorageMock(), recoveryConfig())
-	require.ErrorContains(t, err, "does not support")
+// TestDefaultEngineTransactionCancellation rejects canceled operations without
+// publishing state when the ordinary constructor is given a durable backend.
+func TestDefaultEngineTransactionCancellation(t *testing.T) {
 	backend := newTurnBackend(t)
-	engine, err := NewTransactionalEngine(backend, recoveryConfig())
+	engine, err := NewEngine(backend, recoveryConfig())
 	require.NoError(t, err)
 	before := turnSnapshot(t, backend)
 	ctx, cancel := context.WithCancel(context.Background())

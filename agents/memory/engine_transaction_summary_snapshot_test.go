@@ -30,7 +30,7 @@ func TestTransactionalSummarySnapshotMetadata(t *testing.T) {
 	past := time.Date(2020, time.January, 2, 3, 4, 5, 0, time.UTC)
 	// Set up an old metadata fixture before any concurrent operation begins.
 	require.NoError(t, os.Chtimes(filepath.Join(root, string(pointer), recoveryProject, "memory/other/.abstract"), past, past))
-	engine, err := NewTransactionalEngine(backend, recoveryConfig())
+	engine, err := NewEngine(backend, recoveryConfig())
 	require.NoError(t, err)
 	before, err := engine.ListDirWithAbstract(t.Context(), recoveryProject, "other", "", 1, 10)
 	require.NoError(t, err)

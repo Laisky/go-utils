@@ -26,13 +26,13 @@ func TestTransactionalTurnUTCShardRetry(t *testing.T) {
 				fault.failAt = 2
 				fault.afterApply = true
 			}
-			first, err := NewTransactionalEngine(fault, recoveryConfig())
+			first, err := NewEngine(fault, recoveryConfig())
 			require.NoError(t, err)
 			require.Error(t, first.AfterTurn(context.Background(), recoveryInput("one")))
 			conf := recoveryConfig()
 			tomorrow := recoveryTime.Add(24 * time.Hour)
 			conf.TimeNow = func() time.Time { return tomorrow }
-			retry, err := NewTransactionalEngine(backend, conf)
+			retry, err := NewEngine(backend, conf)
 			require.NoError(t, err)
 			require.NoError(t, retry.AfterTurn(context.Background(), recoveryInput("one")))
 			old, err := backend.Stat(context.Background(), recoveryProject, rawLogShardPath(recoverySession, recoveryTime))
@@ -58,7 +58,7 @@ func TestTransactionalTurnRetainedReceiptCompatibility(t *testing.T) {
 	backend := newTurnBackend(t)
 	conf := recoveryConfig()
 	conf.MaxProcessedTurns = 1
-	engine, err := NewTransactionalEngine(backend, conf)
+	engine, err := NewEngine(backend, conf)
 	require.NoError(t, err)
 	require.NoError(t, engine.AfterTurn(context.Background(), recoveryInput("one")))
 	before := turnSnapshot(t, backend)

@@ -38,7 +38,7 @@ func TestTransactionalBeforeTurnPreservesUnrelatedData(t *testing.T) {
 	root := privateTransactionRoot(t)
 	backend, err := transactionlocal.NewEngine(local.Config{RootDir: root})
 	require.NoError(t, err)
-	engine, err := NewTransactionalEngine(backend, recoveryConfig())
+	engine, err := NewEngine(backend, recoveryConfig())
 	require.NoError(t, err)
 	require.NoError(t, engine.AfterTurn(t.Context(), recoveryInput("one")))
 	restore := poisonTransactionCleanup(t, root)
@@ -79,11 +79,11 @@ func TestTransactionalPublishedOutputs(t *testing.T) {
 	for _, outcome := range []storageengine.CommitOutcome{storageengine.CommitOutcomeDurable, storageengine.CommitOutcomeUncertain} {
 		t.Run(outcomeName(outcome), func(t *testing.T) {
 			backend := newTurnBackend(t)
-			seed, err := NewTransactionalEngine(backend, recoveryConfig())
+			seed, err := NewEngine(backend, recoveryConfig())
 			require.NoError(t, err)
 			require.NoError(t, seed.AfterTurn(t.Context(), recoveryInput("one")))
 			lost := &outcomeBackend{TransactionalEngine: backend, outcome: outcome}
-			engine, err := NewTransactionalEngine(lost, recoveryConfig())
+			engine, err := NewEngine(lost, recoveryConfig())
 			require.NoError(t, err)
 			in := BeforeTurnInput{Project: recoveryProject, SessionID: recoverySession, TurnID: "next", CurrentInput: recoveryInput("one").InputItems}
 			out, err := engine.BeforeTurn(t.Context(), in)

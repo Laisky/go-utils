@@ -76,7 +76,9 @@ func (view *transactionView) storage(ctx context.Context, mutation bool) (storag
 	if root == "" {
 		// Preserve the local adapter's exact empty/project/path semantics without
 		// exposing the transaction root's lock and pointer files as project data.
-		empty, err := os.MkdirTemp(view.owner.root, "generation-empty-")
+		// Shared readers must not create entries in the transaction layout:
+		// another shared holder may be validating that namespace.
+		empty, err := os.MkdirTemp("", "memory-empty-view-")
 		if err != nil {
 			return nil, errors.Wrap(err, "create empty read view")
 		}
