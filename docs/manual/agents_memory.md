@@ -536,16 +536,17 @@ host (there is no implicit loopback exception). The built-in client only follows
 | `OutputItems`       | No       | Model output items to persist as turn events.                                                                                                                                                    |
 
 `NewEngine` uses [a transaction-capable backend](../memory-transactions.md)
-when one is supplied. The following limitation applies to storage without
-that capability, including the existing local and MCP adapters.
+when one is supplied.
 
-**Persistence limitation:** `AfterTurn` suppresses a sequential repeat of a
-successfully recorded turn only while its `TurnID` remains in
-`processed_turn_ids` (bounded by `MaxProcessedTurns`). This is not atomic
-persistence or exactly-once processing. Retries after partial failures or
-ambiguous acknowledgements, and concurrent calls from independent engines,
-can duplicate events or lose updates. See [recovery and concurrency
-limitations](../../agents/memory/transaction_safety.md).
+**All storage:** `AfterTurn` suppresses a repeat of a successfully recorded turn
+only while its `TurnID` remains in `processed_turn_ids` (bounded by
+`MaxProcessedTurns`). An evicted ID may be processed again, even with atomic
+storage.
+
+**Storage without transactions:** With the existing local and MCP adapters,
+retries after partial failures or ambiguous acknowledgements, and concurrent
+calls from independent engines, can duplicate events or lose updates. See
+[recovery and concurrency limitations](../../agents/memory/transaction_safety.md).
 
 
 V2 recommendation:
@@ -786,16 +787,17 @@ From `agents/memory/storage/local` implementation:
 ### 10.2 `AfterTurn`
 
 `NewEngine` uses [a transaction-capable backend](../memory-transactions.md)
-when one is supplied. The following limitation applies to storage without
-that capability, including the existing local and MCP adapters.
+when one is supplied.
 
-**Persistence limitation:** `AfterTurn` suppresses a sequential repeat of a
-successfully recorded turn only while its `TurnID` remains in
-`processed_turn_ids` (bounded by `MaxProcessedTurns`). This is not atomic
-persistence or exactly-once processing. Retries after partial failures or
-ambiguous acknowledgements, and concurrent calls from independent engines,
-can duplicate events or lose updates. See [recovery and concurrency
-limitations](../../agents/memory/transaction_safety.md).
+**All storage:** `AfterTurn` suppresses a repeat of a successfully recorded turn
+only while its `TurnID` remains in `processed_turn_ids` (bounded by
+`MaxProcessedTurns`). An evicted ID may be processed again, even with atomic
+storage.
+
+**Storage without transactions:** With the existing local and MCP adapters,
+retries after partial failures or ambiguous acknowledgements, and concurrent
+calls from independent engines, can duplicate events or lose updates. See
+[recovery and concurrency limitations](../../agents/memory/transaction_safety.md).
 
 1. Ensure scaffold files (`policy`, summaries, watermarks)
 2. Check retained processed-turn IDs for a previously completed sequential turn

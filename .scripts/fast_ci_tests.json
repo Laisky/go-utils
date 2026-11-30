@@ -141,6 +141,12 @@
         ]
       },
       {
+        "name": "TestTransactionalTurnRetainedReceiptCompatibility",
+        "goos": [
+          "linux"
+        ]
+      },
+      {
         "name": "TestTransactionalTurnMalformedMetadata",
         "goos": [
           "linux"

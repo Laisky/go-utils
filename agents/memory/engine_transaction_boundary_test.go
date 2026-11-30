@@ -8,6 +8,9 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/Laisky/go-utils/v6/agents/memory/storage"
+	"github.com/Laisky/go-utils/v6/agents/memory/storage/local"
 )
 
 // TestTransactionalTurnUTCShardRetry checks retry before and after a lost commit
@@ -55,22 +58,38 @@ func TestTransactionalTurnUTCShardRetry(t *testing.T) {
 // bounded receipt window and immutable-ID requirement without promising infinite
 // deduplication or silently introducing input-conflict storage semantics.
 func TestTransactionalTurnRetainedReceiptCompatibility(t *testing.T) {
-	backend := newTurnBackend(t)
-	conf := recoveryConfig()
-	conf.MaxProcessedTurns = 1
-	engine, err := NewEngine(backend, conf)
-	require.NoError(t, err)
-	require.NoError(t, engine.AfterTurn(context.Background(), recoveryInput("one")))
-	before := turnSnapshot(t, backend)
-	reused := recoveryInput("one")
-	reused.InputItems[0].Content[0].Text = "different input with reused ID"
-	require.NoError(t, engine.AfterTurn(context.Background(), reused))
-	require.Equal(t, before, turnSnapshot(t, backend), "retained ID keeps historical suppression behavior")
-	require.NoError(t, engine.AfterTurn(context.Background(), recoveryInput("two")))
-	require.NoError(t, engine.AfterTurn(context.Background(), recoveryInput("one")))
-	reader, err := NewEngine(backend, conf)
-	require.NoError(t, err)
-	events, err := reader.loadRawEvents(context.Background(), recoveryProject, recoverySession)
-	require.NoError(t, err)
-	require.Len(t, events, 3, "evicted IDs do not have unlimited historical deduplication")
+	for _, transactional := range []bool{false, true} {
+		name := "default_local"
+		if transactional {
+			name = "transactional_local"
+		}
+		t.Run(name, func(t *testing.T) {
+			var backend storage.Engine
+			if transactional {
+				backend = newTurnBackend(t)
+			} else {
+				legacy, err := local.NewEngine(local.Config{RootDir: t.TempDir()})
+				require.NoError(t, err)
+				t.Cleanup(func() { require.NoError(t, legacy.Close()) })
+				backend = legacy
+			}
+			conf := recoveryConfig()
+			conf.MaxProcessedTurns = 1
+			engine, err := NewEngine(backend, conf)
+			require.NoError(t, err)
+			require.NoError(t, engine.AfterTurn(t.Context(), recoveryInput("one")))
+			before := turnSnapshot(t, backend)
+			reused := recoveryInput("one")
+			reused.InputItems[0].Content[0].Text = "different input with reused ID"
+			require.NoError(t, engine.AfterTurn(t.Context(), reused))
+			require.Equal(t, before, turnSnapshot(t, backend), "retained ID keeps historical suppression behavior")
+			require.NoError(t, engine.AfterTurn(t.Context(), recoveryInput("two")))
+			require.NoError(t, engine.AfterTurn(t.Context(), recoveryInput("one")))
+			reader, err := NewEngine(backend, conf)
+			require.NoError(t, err)
+			events, err := reader.loadRawEvents(t.Context(), recoveryProject, recoverySession)
+			require.NoError(t, err)
+			require.Len(t, events, 3, "evicted IDs do not have unlimited historical deduplication")
+		})
+	}
 }

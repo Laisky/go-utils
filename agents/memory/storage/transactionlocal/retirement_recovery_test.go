@@ -125,7 +125,9 @@ func TestRetirementRecoveryAfterProcessExit(t *testing.T) {
 
 // TestRetirementRecoveryAfterRealPermissionFailure keeps a durable commit reopenable after actual EACCES.
 func TestRetirementRecoveryAfterRealPermissionFailure(t *testing.T) {
-	require.NotZero(t, os.Geteuid(), "actual EACCES retirement behavior requires a nonroot test process")
+	if os.Geteuid() == 0 {
+		t.Skip("actual EACCES retirement behavior requires an unprivileged test process")
+	}
 	for _, active := range []string{"generation-import", "generation-custom-active"} {
 		t.Run(active, func(t *testing.T) {
 			root, prior := retirementFixture(t, active)

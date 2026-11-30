@@ -195,6 +195,9 @@ make lint
 go test -race -cover ./...
 ```
 
+For full Linux memory storage qualification, run as a nonroot user: the real
+filesystem permission-denial test skips when run as root.
+
 Tongsuo-backed crypto integration tests need the `tongsuo` executable. CI builds the version pinned in its workflow; tests that depend on it are skipped when it is absent locally. A run with skipped integrations is not equivalent to the full CI environment. Threshold RSA key generation can also make the suite slow; see its [testing notes](crypto/threshold/signature/TESTING.md).
 
 Read [AGENTS.md](AGENTS.md) for repository-specific development instructions. Open a [GitHub issue](https://github.com/Laisky/go-utils/issues) for questions or bugs, and a [pull request](https://github.com/Laisky/go-utils/pulls) for changes. Never include live credentials, private keys, or sensitive production data in a public report.
