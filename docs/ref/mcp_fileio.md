@@ -374,8 +374,9 @@ Delete one file at its current version.
 
 - Required: `project`, `path`, `expected_version` (from `file_read` or `file_stat`)
 - A version protects only its own file, so directories cannot be deleted
-  directly. List the files and delete each one with its own version. Other
-  clients can see the intermediate states.
+  directly. A directory has no version, so a request for one returns
+  `VERSION_CONFLICT`. List the files and delete each one with its own version.
+  Other clients can see the intermediate states.
 
 #### Example: delete one file
 
@@ -416,7 +417,7 @@ Success response example:
 - `QUOTA_EXCEEDED`: project storage quota exceeded
 - `INVALID_ARGUMENT`: malformed or contradictory argument, such as an invalid version
 - `PRECONDITION_REQUIRED`: a write or delete had no version precondition; nothing changed
-- `VERSION_CONFLICT`: the file changed or was deleted; nothing changed. Read it again and recompute the change before retrying.
+- `VERSION_CONFLICT`: the file changed or was deleted, or the path to delete is a directory; nothing changed. For a file, read it again and recompute the change before retrying.
 - `RESOURCE_BUSY`: lock timeout under concurrent mutations; retry later
 - `SEARCH_BACKEND_ERROR`: search backend unavailable or disabled
 

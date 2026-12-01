@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/Laisky/errors/v2"
+
+	"github.com/Laisky/go-utils/v6/log"
 )
 
 // AfterTurn persists turn events, writes tiered facts, and updates metadata.
@@ -197,28 +199,28 @@ func (engine *StandardEngine) processTurnFacts(
 		existingFacts = append(existingFacts, fact)
 	}
 
-	facts := extractFacts(in.TurnID, nowRFC3339, persistInputItems)
-	deletedFactIDs := []string(nil)
-	if extraction != nil {
-		result := extraction.resultFor(activeIndex.Facts)
-		facts = mergeFactCandidates(facts, result.UpdatedFacts)
-		deletedFactIDs = result.DeletedFactIDs
-	} else if engine.heuristic != nil {
-		heuristicResult, heuristicErr := engine.heuristic.ExtractAndMergeFacts(
-			ctx,
-			HeuristicFactInput{
-				TurnID:        in.TurnID,
-				NowRFC3339:    nowRFC3339,
-				UserID:        in.UserID,
-				InputItems:    persistInputItems,
-				ExistingFacts: existingFacts,
-			},
-		)
-		if heuristicErr == nil {
-			facts = mergeFactCandidates(facts, heuristicResult.UpdatedFacts)
-			deletedFactIDs = heuristicResult.DeletedFactIDs
-		}
+	var result HeuristicFactResult
+	switch {
+	case extraction != nil:
+		result = extraction.resultFor(activeIndex.Facts)
+	case engine.heuristic == nil:
+	case engine.inTransaction():
+		// Storage had no transactions when the snapshot was due, but has them now,
+		// for example because its server was upgraded. Calling the model here would
+		// block the session.
+		log.Shared.Debug("memory storage now has transactions; this turn uses rule-based facts only")
+	default:
+		result = engine.modelFacts(ctx, HeuristicFactInput{
+			TurnID:        in.TurnID,
+			NowRFC3339:    nowRFC3339,
+			UserID:        in.UserID,
+			InputItems:    persistInputItems,
+			ExistingFacts: existingFacts,
+		})
 	}
+	facts := mergeFactCandidates(
+		extractFacts(in.TurnID, nowRFC3339, persistInputItems), result.UpdatedFacts)
+	deletedFactIDs := result.DeletedFactIDs
 
 	for idx := range facts {
 		facts[idx] = applyTierPolicy(now, engine.conf, facts[idx])

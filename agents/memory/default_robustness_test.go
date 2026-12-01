@@ -71,6 +71,80 @@ func TestEvictedTurnDoesNotBlockSession(t *testing.T) {
 	require.False(t, probe.locked, "the model was called while the session was locked")
 }
 
+// upgradedBackend has no transactions until its second one, like an adapter that
+// learns during a turn that its FileIO server was upgraded.
+type upgradedBackend struct {
+	storageengine.TransactionalEngine
+	calls  int
+	active bool
+}
+
+// TransactionOwner opts in: this wrapper overrides Transaction.
+func (b *upgradedBackend) TransactionOwner() storageengine.Engine { return b }
+
+// Transaction rejects the first call before its callback, and then works.
+func (b *upgradedBackend) Transaction(
+	ctx context.Context, project, session string, fn func(storageengine.Engine) error,
+) error {
+	if b.calls++; b.calls == 1 {
+		return errors.WithStack(storageengine.ErrTransactionsUnsupported)
+	}
+	return b.TransactionalEngine.Transaction(ctx, project, session, func(view storageengine.Engine) error {
+		b.active = true
+		defer func() { b.active = false }()
+		return fn(view)
+	})
+}
+
+// upgradeHeuristic records which turns used the model, and whether any call was
+// made inside a transaction.
+type upgradeHeuristic struct {
+	backend *upgradedBackend
+	turns   []string
+	locked  bool
+}
+
+// ExtractAndMergeFacts returns one fact for the turn.
+func (h *upgradeHeuristic) ExtractAndMergeFacts(
+	ctx context.Context, in HeuristicFactInput,
+) (HeuristicFactResult, error) {
+	h.turns, h.locked = append(h.turns, in.TurnID), h.locked || h.backend.active
+	return recoveryHeuristic{}.ExtractAndMergeFacts(ctx, in)
+}
+
+// TestUpgradedStorageDoesNotBlockSession never calls the model inside a
+// transaction, even if storage had none when the snapshot was due. That turn is
+// still stored, and the next one uses the model again, outside its transaction.
+func TestUpgradedStorageDoesNotBlockSession(t *testing.T) {
+	ctx := t.Context()
+	backend := &upgradedBackend{
+		TransactionalEngine: newDefaultLocal(t, t.TempDir()).(storageengine.TransactionalEngine),
+	}
+	model := &upgradeHeuristic{backend: backend}
+	conf := recoveryConfig()
+	conf.HeuristicClient = model
+	engine, err := NewEngine(backend, conf)
+	require.NoError(t, err)
+	require.NoError(t, engine.AfterTurn(ctx, recoveryInput("one")))
+	require.Equal(t, 2, backend.calls, "only the snapshot was unsupported")
+	require.NoError(t, engine.AfterTurn(ctx, recoveryInput("two")))
+	require.False(t, model.locked, "the model was called while the session was locked")
+	require.Equal(t, []string{"two"}, model.turns)
+
+	meta, err := engine.loadMeta(ctx, recoveryProject, recoverySession)
+	require.NoError(t, err)
+	require.Equal(t, []string{"one", "two"}, meta.ProcessedTurnIDs)
+	lines, err := engine.loadJSONL(ctx, recoveryProject, legacyLogPath(recoverySession))
+	require.NoError(t, err)
+	require.Len(t, lines, 2)
+	index, err := engine.loadActiveFactsIndex(ctx, recoveryProject, recoverySession)
+	require.NoError(t, err)
+	require.Len(t, index.Facts, 1)
+	for _, fact := range index.Facts {
+		require.Equal(t, "two", fact.ID)
+	}
+}
+
 // TestUnsupportedLocksKeepPreviousBehavior keeps local memory working, with a
 // warning, where no file lock exists. Other unsupported operations still fail.
 func TestUnsupportedLocksKeepPreviousBehavior(t *testing.T) {

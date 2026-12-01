@@ -58,6 +58,8 @@ and `VersionOwner`.
   without holding the session. When its result is saved, decisions about facts
   that another turn changed in the meantime are dropped. Newer facts are never
   overwritten or deleted by older decisions, and the model is not called again.
+  If storage gets transactions between these two steps, for example because its
+  server is upgraded, that turn saves only rule-based facts.
 
 `BeforeTurn`, consolidation and directory summaries are one transaction each.
 Maintenance commits each stage separately, so a failed archive cannot undo the
@@ -194,11 +196,13 @@ Limits:
   data.
 - Unconditional writes by other programs do not take part. If one changes a file
   during a commit, appended data from both is kept and the changed file is not
-  deleted, but a complete replacement wins. There are two exceptions. If the other
-  program writes exactly the same text at exactly the expected position, only one
-  copy is kept. If it rewrites the file after an append was applied but before
-  that was confirmed, the append can be added again. Do not edit memory files
-  directly.
+  deleted, but a complete replacement wins. There are two exceptions, because a
+  file cannot show who wrote its text. If the other program's text is at exactly
+  the expected position and starts with the same bytes as the append, the append
+  counts as applied and is not added again. Memory appends complete lines with
+  record IDs and times, so in practice this needs a copy of the same record. If
+  the other program rewrites the file after an append was applied but before that
+  was confirmed, the append can be added again. Do not edit memory files directly.
 - One race cannot be excluded with single-file conditions. A request to create a
   file could be delayed until a later transaction has deleted that same file, and
   would then recreate it. Memory only deletes daily or weekly shards after

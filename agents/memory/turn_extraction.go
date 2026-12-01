@@ -25,10 +25,11 @@ type turnExtraction struct {
 
 // extractTurnFacts calls the configured heuristic on a consistent snapshot that
 // is released first, so a slow model call does not block the session. It returns
-// nil only if storage has no transactions; then persistence calls the heuristic
-// itself, as it always has. If the turn is already persisted, the result is empty
-// and the heuristic is not called, not even if the turn's ID is removed before
-// persistence. A heuristic failure leaves only rule-based facts.
+// nil only if storage has no transactions. Persistence then calls the heuristic
+// itself, as it always has, unless storage has transactions by that time. If the
+// turn is already persisted, the result is empty and the heuristic is not called,
+// not even if the turn's ID is removed before persistence. A heuristic failure
+// leaves only rule-based facts.
 func (engine *StandardEngine) extractTurnFacts(
 	ctx context.Context, in AfterTurnInput, conversation normalizedConversation,
 ) (*turnExtraction, error) {
@@ -74,15 +75,23 @@ func (engine *StandardEngine) extractTurnFacts(
 	if input == nil {
 		return extraction, nil
 	}
-	result, err := engine.heuristic.ExtractAndMergeFacts(ctx, *input)
+	extraction.result = engine.modelFacts(ctx, *input)
+	return extraction, nil
+}
+
+// modelFacts returns the decisions of the configured heuristic for input. A
+// failure is logged and returns an empty result, which leaves only rule-based
+// facts. It must not be called inside a transaction, because a slow model would
+// block the session.
+func (engine *StandardEngine) modelFacts(ctx context.Context, input HeuristicFactInput) HeuristicFactResult {
+	result, err := engine.heuristic.ExtractAndMergeFacts(ctx, input)
 	if err != nil {
 		// A custom heuristic's error could contain its input, so only log its type.
 		log.Shared.Debug("memory continues with rule-based facts only",
 			zap.String("error_type", fmt.Sprintf("%T", errors.Cause(err))))
-		return extraction, nil
+		return HeuristicFactResult{}
 	}
-	extraction.result = result
-	return extraction, nil
+	return result
 }
 
 // resultFor returns the decisions that are still valid for current. A decision

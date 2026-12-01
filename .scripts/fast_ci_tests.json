@@ -83,6 +83,7 @@
       "TestFullLogDoesNotBlockSession",
       "TestServerDowngradeNeverFallsBack",
       "TestEvictedTurnDoesNotBlockSession",
+      "TestUpgradedStorageDoesNotBlockSession",
       "TestUnsupportedLocksKeepPreviousBehavior"
     ]
   },
