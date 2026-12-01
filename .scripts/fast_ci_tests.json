@@ -93,7 +93,16 @@
       "TestInterruptedFirstRecallRestoresNothing",
       "TestInterruptedSweepKeepsNewRecord",
       "TestSummariesWithoutWriteAccess",
-      "TestRecallWithoutControlFiles"
+      "TestRecallWithoutControlFiles",
+      "TestSweepKeepsUndecodableRecords",
+      "TestSweepDeletesDamagedRecordsOnSchedule",
+      "TestExpiredDamagedRecordDoesNotReachModel",
+      "TestTierShardLastDay",
+      "TestCompactionKeepsUndecodableRecords",
+      "TestCompactionFromLegacyContextKeepsUndecodableRecords",
+      "TestCompactionDoesNotReplaceUnreadableContext",
+      "TestBeforeTurnLocalSearchTimeoutIsOptional",
+      "TestOpenTransactionBlocksOnlyItsSession"
     ]
   },
   {

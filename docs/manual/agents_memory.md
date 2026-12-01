@@ -652,7 +652,9 @@ Behavior summary:
 
 1. Compacts runtime context when needed.
 2. Archives old raw shards.
-3. Sweeps expired L1/L2 facts.
+3. Sweeps expired L1/L2 facts. Facts that cannot be decoded are removed on the
+   same schedule; see
+   [memory transactions](../memory-transactions.md#what-is-guaranteed).
 4. Runs bounded offline consolidation into insight records.
 5. Refreshes `.abstract` and `.overview` files.
 6. Updates metadata, watermarks, and metrics.

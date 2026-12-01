@@ -68,12 +68,32 @@ Maintenance commits each stage separately, so a failed archive cannot undo the
 removal of expired facts. Archiving uses two transactions: the second one reads
 the stored archive back before it deletes the raw shard.
 
+Some stored records cannot be decoded, for example after an interrupted write by an
+older version. They are not recalled as facts, events or insights, but search reads
+files as text and can still return their content. The removal of expired facts and
+the compaction of the runtime context do not drop them as a side effect. They keep
+every other record byte for byte, together with fields that this version does not
+know. Damaged L1 and L2 facts are removed automatically:
+
+- A fact expires if its `expires_at` can be read, even if another field cannot.
+- Without a readable `expires_at`, for example in a record that was cut off, it is
+  removed when the last normal fact of its daily or weekly file would expire under
+  the current settings. By default, that is one day after the date of an L1 file
+  and seven days after the Sunday of an L2 file. If the file has a fact that
+  expires later, the record stays until that fact expires. The number of removed
+  records is logged, but not their content.
+
+A file with another name has no known period, so such records in it are kept. No
+retention period applies to the runtime context. Older versions drop these records
+whenever they rewrite a file, which can be earlier.
+
 Two things never fail an operation. Metrics, and a rebuilt fact index, commit
 together with the operation but are skipped if they cannot be written. If a
 custom transaction view has no `WriteOptional`, metrics are written in a separate
 transaction afterwards, so a crash between the two can lose them. Search only
-adds recall hints, so a search outage costs only those results. Failures on any
-other state abort the transaction.
+adds recall hints, so a search outage, or the time limit of the local search,
+costs only those results. A canceled or expired request still fails. Failures on
+any other state abort the transaction.
 
 Recall and existing directory summaries need no write access. If storage refuses
 the write that starts a transaction, for example because of a read-only key, a
