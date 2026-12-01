@@ -40,7 +40,7 @@ func (engine *StandardEngine) ListDirWithAbstract(
 	}
 	ctx, cancel := context.WithTimeout(ctx, summaryTimeout)
 	defer cancel()
-	return atomicResult(ctx, engine, project, sessionID,
+	return atomicRead(ctx, engine, project, sessionID,
 		func(bound *StandardEngine) ([]DirectorySummary, error) {
 			return bound.listDirWithAbstract(ctx, project, root, depth, limit)
 		})

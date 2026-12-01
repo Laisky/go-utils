@@ -111,13 +111,16 @@ func (engine *Engine) commit(
 		return errors.Wrap(err, "identify memory transaction")
 	}
 	prepared := &preparation{root: root, engine: engine, base: relative(txn.SessionRoot(session))}
+	_, statErr := root.Stat(prepared.base)
 	if changes, err = prepared.run(changes); err != nil {
 		return errors.Join(errors.Wrap(err, "prepare memory transaction"), prepared.undo())
 	}
 	if len(changes) == 0 {
 		return nil
 	}
-	frame, err := txn.Record{ID: id, Project: held.project, Session: session, Changes: changes}.Encode()
+	frame, err := txn.Record{
+		ID: id, Project: held.project, Session: session, Existing: statErr == nil, Changes: changes,
+	}.Encode()
 	if err != nil {
 		return errors.Join(errors.Wrap(err, "encode memory transaction"), prepared.undo())
 	}
@@ -179,10 +182,11 @@ func (engine *Engine) recover(ctx context.Context, held *scope, journal string) 
 	if err != nil {
 		return engine.setAside(ctx, held, journal, err)
 	}
-	if outdated, err := engine.isOutdated(held.project, record.Changes); err != nil || outdated {
-		if err != nil {
-			return errors.Wrap(err, "check pending memory transaction")
-		}
+	changes, outdated, err := engine.checkPending(record)
+	if err != nil {
+		return errors.Wrap(err, "check pending memory transaction")
+	}
+	if outdated {
 		log.Shared.Warn("another program has changed this memory session; its data is kept " +
 			"instead of an older unfinished transaction")
 		return errors.Wrap(engine.retire(ctx, journal), "discard outdated memory transaction")
@@ -196,7 +200,7 @@ func (engine *Engine) recover(ctx context.Context, held *scope, journal string) 
 		return errors.Wrap(err, "open project root")
 	}
 	defer func() { _ = root.Close() }()
-	if err = engine.apply(ctx, root, record.Changes); err != nil {
+	if err = engine.apply(ctx, root, changes); err != nil {
 		return errors.Wrap(err, "apply pending memory transaction")
 	}
 	return errors.Wrap(engine.retire(ctx, journal), "retire pending memory transaction")

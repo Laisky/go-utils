@@ -287,11 +287,13 @@ func (engine *StandardEngine) loadMeta(ctx context.Context, project, sessionID s
 	}
 
 	meta, err := engine.loadMetaFile(ctx, project, statePath)
-	damaged := errors.Is(err, errDamagedDocument)
-	if err != nil && !damaged {
+	if err != nil && !errors.Is(err, errDamagedDocument) {
 		return MemoryMeta{}, errors.Wrap(err, "load state meta")
 	}
-	if stateInfo.Exists && stateInfo.Type == storageengine.FileTypeFile && !damaged {
+	// The result is also empty if the file is damaged. Older versions empty the file
+	// before they write it, and can stop in between.
+	empty := meta.UpdatedAt == "" && meta.LatestTurnID == "" && len(meta.ProcessedTurnIDs) == 0
+	if stateInfo.Exists && stateInfo.Type == storageengine.FileTypeFile && !empty {
 		return meta, nil
 	}
 

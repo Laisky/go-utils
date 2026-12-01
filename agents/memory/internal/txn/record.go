@@ -72,16 +72,20 @@ type Record struct {
 	ID      string
 	Project string
 	Session string
-	Changes []Change
+	// Existing means that the session existed before the transaction. If it is
+	// missing later, it was deleted.
+	Existing bool
+	Changes  []Change
 }
 
 type wireRecord struct {
-	Format  string              `json:"format"`
-	Version int                 `json:"version"`
-	ID      string              `json:"id"`
-	Project string              `json:"project"`
-	Session string              `json:"session"`
-	Changes limited[wireChange] `json:"changes"`
+	Format   string              `json:"format"`
+	Version  int                 `json:"version"`
+	ID       string              `json:"id"`
+	Project  string              `json:"project"`
+	Session  string              `json:"session"`
+	Existing bool                `json:"existing,omitempty"`
+	Changes  limited[wireChange] `json:"changes"`
 	// Data holds each distinct payload once: a turn appends equal event bytes to
 	// several logs. Byte slices keep non-UTF-8 archives intact in JSON.
 	Data limited[[]byte] `json:"data"`
@@ -162,7 +166,7 @@ func ValidateSession(session string) error {
 func (record Record) Encode() ([]byte, error) {
 	wire := wireRecord{
 		Format: recordFormat, Version: recordVersion,
-		ID: record.ID, Project: record.Project, Session: record.Session,
+		ID: record.ID, Project: record.Project, Session: record.Session, Existing: record.Existing,
 		Changes: make([]wireChange, 0, len(record.Changes)), Data: [][]byte{},
 	}
 	payloads := map[string]int{}
@@ -231,7 +235,8 @@ func Decode(frame []byte, project string) (Record, error) {
 		payloads[index] = string(data)
 	}
 	record := Record{
-		ID: wire.ID, Project: wire.Project, Session: wire.Session, Changes: make([]Change, 0, len(wire.Changes)),
+		ID: wire.ID, Project: wire.Project, Session: wire.Session, Existing: wire.Existing,
+		Changes: make([]Change, 0, len(wire.Changes)),
 	}
 	seen := make(map[string]struct{}, len(wire.Changes))
 	for _, change := range wire.Changes {

@@ -145,6 +145,44 @@ func atomicResult[T any](
 	return out, err
 }
 
+// atomicRead is atomicResult for work that mainly reads. Earlier versions did not
+// need write access for it. If storage refuses the write that starts a
+// transaction, for example because of a read-only key or a full disk, fn runs
+// without one and cannot write. As in earlier versions, it can then see an
+// unfinished commit, and fails only if it depends on a write.
+func atomicRead[T any](
+	ctx context.Context, engine *StandardEngine, project, sessionID string, fn func(*StandardEngine) (T, error),
+) (T, error) {
+	out, err := atomicResult(ctx, engine, project, sessionID, fn)
+	if !errors.Is(err, txn.ErrCannotStart) {
+		return out, err
+	}
+	log.Shared.Debug("memory is read without a transaction", zap.Error(err))
+	bound := *engine
+	bound.storage = readOnlyStorage{Engine: engine.storage, cause: err}
+	return fn(&bound)
+}
+
+// readOnlyStorage refuses every change. The storage could become writable again
+// at any time. A change that is based on an unfinished commit could then replace
+// the finished one.
+type readOnlyStorage struct {
+	storageengine.Engine
+	cause error
+}
+
+// Write always fails.
+func (storage readOnlyStorage) Write(
+	context.Context, string, string, string, storageengine.WriteMode, int64,
+) error {
+	return errors.Wrap(storage.cause, "memory is read-only")
+}
+
+// Delete always fails.
+func (storage readOnlyStorage) Delete(context.Context, string, string, bool) error {
+	return errors.Wrap(storage.cause, "memory is read-only")
+}
+
 // transactionStorage remembers failed operations on required state, including
 // best-effort reads and writes whose errors the legacy implementation
 // intentionally suppresses. Search is optional and is not remembered.

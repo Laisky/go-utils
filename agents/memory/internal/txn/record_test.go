@@ -13,7 +13,7 @@ import (
 
 // testRecord covers every kind, shared payloads and bytes that are not UTF-8.
 func testRecord() Record {
-	return Record{ID: "id", Project: "demo", Session: "s", Changes: []Change{
+	return Record{ID: "id", Project: "demo", Session: "s", Existing: true, Changes: []Change{
 		{Path: "/memory/s/a", Kind: KindWrite, Data: "\xff\x00binary", BaseExists: true, BaseVersion: "v:1"},
 		{Path: "/memory/s/b", Kind: KindAppend, Data: "line\n", BaseExists: true, BaseSize: 7, BaseTail: "\xfe\n"},
 		{Path: "/memory/s/c", Kind: KindAppend, Data: "line\n", BaseExists: true, BaseSize: 9, Optional: true},

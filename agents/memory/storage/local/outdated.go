@@ -7,6 +7,8 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"strings"
+	"syscall"
 
 	"github.com/Laisky/errors/v2"
 
@@ -20,30 +22,38 @@ func contentSum(file io.Reader) (string, error) {
 	return hex.EncodeToString(sum.Sum(nil)), errors.Wrap(err, "identify file")
 }
 
-// isOutdated reports whether another program has changed a file of a pending
-// transaction. Only a program without transactions can do that, such as an older
+// checkPending returns the changes of a pending transaction that can be applied,
+// or outdated if another program has changed one of its files or deleted its
+// session. Only a program without transactions can do that, such as an older
 // version during an upgrade. Applying the transaction could then overwrite newer
-// data or restore deleted data. Optional changes are ignored, because their files
-// hold only telemetry.
-func (engine *Engine) isOutdated(project string, changes []txn.Change) (bool, error) {
-	root, err := engine.openProjectRoot(project, false)
+// data or restore deleted data. An optional change, such as a rebuilt index, only
+// saves work. It is left out if its file has changed or does not exist.
+func (engine *Engine) checkPending(record txn.Record) (changes []txn.Change, outdated bool, err error) {
+	root, err := engine.openProjectRoot(record.Project, false)
 	if errors.Is(err, errProjectRootNotFound) || err == nil && root == nil {
-		return true, nil // The whole project was deleted.
+		return nil, true, nil // The whole project was deleted.
 	}
 	if err != nil {
-		return false, errors.Wrap(err, "open project root")
+		return nil, false, errors.Wrap(err, "open project root")
 	}
 	defer func() { _ = root.Close() }()
-	for _, change := range changes {
-		if change.Optional {
-			continue
-		}
-		expected, err := isExpected(root, change)
-		if err != nil || !expected {
-			return err == nil, err
-		}
+	_, err = root.Stat(relative(txn.SessionRoot(record.Session)))
+	if record.Existing && errors.Is(err, fs.ErrNotExist) {
+		return nil, true, nil
 	}
-	return false, nil
+	for _, change := range record.Changes {
+		expected, err := isExpected(root, change)
+		if change.Optional {
+			_, statErr := root.Stat(relative(change.Path))
+			if expected = expected && err == nil && statErr == nil; !expected {
+				continue
+			}
+		} else if err != nil || !expected {
+			return nil, err == nil, err
+		}
+		changes = append(changes, change)
+	}
+	return changes, false, nil
 }
 
 // isExpected reports whether a file shows its original content, the applied
@@ -52,6 +62,9 @@ func isExpected(root *os.Root, change txn.Change) (bool, error) {
 	file, err := root.Open(relative(change.Path))
 	if errors.Is(err, fs.ErrNotExist) {
 		return change.Kind == txn.KindDelete || !change.BaseExists, nil
+	}
+	if errors.Is(err, syscall.ENOTDIR) {
+		return false, nil // A directory was replaced by a file.
 	}
 	if errors.Is(err, fs.ErrPermission) {
 		return true, nil // It was not readable before the transaction either.
@@ -84,8 +97,10 @@ func isExpected(root *os.Root, change txn.Change) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	// No version stores a JSON document that is not valid, so it is damaged.
-	damaged := json.Valid([]byte(change.Data)) && !json.Valid([]byte(body))
+	// No version stores a JSON document that is not valid, so it is damaged. A file
+	// of JSON lines is only a valid document while it has one line.
+	damaged := !strings.HasSuffix(change.Path, ".jsonl") &&
+		json.Valid([]byte(change.Data)) && !json.Valid([]byte(body))
 	return damaged || isWritten(body, change.Data), nil
 }
 

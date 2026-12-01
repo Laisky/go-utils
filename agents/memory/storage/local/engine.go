@@ -46,8 +46,8 @@ type Config struct {
 //
 // It also implements storage.TransactionalEngine on the same root and the same
 // files; see Transaction. Locks and recovery records live in "@memory-txn", a
-// name that cannot be a project. Every process that writes to a root must use a
-// version that supports this protocol.
+// name that cannot be a project. Older versions can use the same root during an
+// upgrade. They do not take part in transactions.
 type Engine struct {
 	limits   Limits
 	root     *os.Root

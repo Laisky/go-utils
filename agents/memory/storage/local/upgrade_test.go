@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -214,4 +215,59 @@ func TestInterruptedJSONIsRewritten(t *testing.T) {
 	body, err := project.ReadFile("log")
 	require.NoError(t, err)
 	require.Equal(t, "{\"other\":{\"id\":1}\n", string(body))
+}
+
+// TestLinkedFilesAreNotOutdated deletes one name of a file and changes another, so
+// that the deleted name shows the change first. No other program is involved, and
+// recovery must finish the commit.
+func TestLinkedFilesAreNotOutdated(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symbolic links need privileges")
+	}
+	for name, link := range map[string]func(target, link string) error{
+		"hard": os.Link, "symbolic": func(target, link string) error { return os.Symlink(filepath.Base(target), link) },
+	} {
+		for _, mode := range []memorystorage.WriteMode{memorystorage.WriteModeTruncate, memorystorage.WriteModeAppend} {
+			ctx, root := t.Context(), t.TempDir()
+			require.NoError(t, openTest(t, root).Write(ctx, txnProject, txnRoot+"a", "old", memorystorage.WriteModeTruncate, 0))
+			session := filepath.Join(root, txnProject, "memory", "s")
+			require.NoError(t, link(filepath.Join(session, "a"), filepath.Join(session, "b")))
+			failing := fault.With(ctx, func(step, target string) error {
+				if step == "apply" && target == txnRoot+"b" {
+					return errInjected
+				}
+				return nil
+			})
+			require.ErrorIs(t, openTest(t, root).Transaction(failing, txnProject, txnSession, func(view memorystorage.Engine) error {
+				if err := view.Write(ctx, txnProject, txnRoot+"a", "new", mode, 0); err != nil {
+					return err
+				}
+				if err := view.Delete(ctx, txnProject, txnRoot+"b", false); err != nil {
+					return err
+				}
+				return view.Write(ctx, txnProject, txnRoot+"c", "last", memorystorage.WriteModeTruncate, 0)
+			}), errInjected)
+			require.NoError(t, recoverSession(ctx, t, root))
+			require.NoFileExists(t, filepath.Join(session, "b"), name)
+			require.Equal(t, "last", tree(t, session)["c"], name)
+		}
+	}
+}
+
+// TestReplacedDirectoryDoesNotBlockSession discards a commit whose directory was
+// replaced by a file, or whose file was replaced by a directory.
+func TestReplacedDirectoryDoesNotBlockSession(t *testing.T) {
+	for _, replaced := range []string{"", "latest"} {
+		root := seedRoot(t)
+		interruptAt(t, root, "apply", 1)
+		target := filepath.Join(root, txnProject, "memory", "s", replaced)
+		require.NoError(t, os.RemoveAll(target))
+		if replaced == "" {
+			require.NoError(t, os.WriteFile(target, []byte("file"), 0o600))
+		} else {
+			require.NoError(t, os.Mkdir(target, 0o700))
+		}
+		require.NoError(t, recoverSession(t.Context(), t, root))
+		requireNoControlFiles(t, root)
+	}
 }

@@ -75,10 +75,12 @@ transaction afterwards, so a crash between the two can lose them. Search only
 adds recall hints, so a search outage costs only those results. Failures on any
 other state abort the transaction.
 
-Recall needs no write access. If storage refuses the write that starts a
-transaction, for example because of a read-only key, a full quota or a full disk,
-`BeforeTurn` reads without a transaction, as in earlier versions. It can then see
-part of an unfinished commit, and does not compact the context.
+Recall and existing directory summaries need no write access. If storage refuses
+the write that starts a transaction, for example because of a read-only key, a
+full quota or a full disk, `BeforeTurn` and `ListDirWithAbstract` read without a
+transaction, as in earlier versions. They can then see part of an unfinished
+commit, and write nothing. A missing summary cannot be created then, so listing
+it returns an error, also as before.
 
 `AfterTurn` recognizes a repeated turn only while its ID is among the latest
 `Config.MaxProcessedTurns`. Model calls can be repeated, for example when two
@@ -146,7 +148,8 @@ Limits:
   only run on Linux.
 - If applying a committed change fails, for example because the disk is full,
   changes to that session return the error until the cause is gone. The session
-  then recovers by itself without losing data. Reads and recall keep working.
+  then recovers by itself without losing data. Reads, recall and existing
+  summaries keep working.
 - The process needs write access to the storage root to create `@memory-txn`.
   Without it, the root can be read, and recall works without storing metrics or a
   rebuilt fact index.
@@ -244,17 +247,22 @@ While old and new instances run at the same time:
 - **Old instances keep their own risks.** They use no locks. If one saves a turn
   in a session while another instance, old or new, does the same, an update to the
   fact index, the list of processed turns or the counters can be lost, as before.
-- **Newer data is never overwritten by recovery.** If a local commit was
+- **Recovery keeps newer data.** If a local commit was
   interrupted, and an old instance has since changed or deleted one of its files,
-  the new version keeps that data. It discards the rest of the commit and logs a
-  warning. The interrupted call did not report success, so retry it. If its turn
-  had been partly written, this can duplicate its events, as after a crash of the
-  old version. Session files that an old instance has deleted are not restored,
-  unless the interrupted commit was the session's first.
+  or deleted the session, the new version keeps it that way. It discards the rest
+  of the commit and logs a warning. The interrupted call did not report success,
+  so retry it. If its turn had been partly written, this can duplicate its events,
+  as after a crash of the old version. Metrics and a rebuilt index are only left
+  out if their own file has changed or is missing. Two cases cannot be detected,
+  and can restore files: the interrupted commit was the first in its session, or
+  it only added files and the deleted session was created again. If an old
+  instance writes a file between this check and recovery's own write, one of the
+  two changes can be lost, as between two old instances.
 - **Damaged state is repaired.** Two old instances that write
   `meta/state.json` at the same time can damage it, and every later turn then
-  fails in the old version. The new version uses the complete document in that
-  file, or else the copy in `meta.json`. If both are damaged, it starts a new
+  fails in the old version. An old instance that stops while writing it can leave
+  it empty. The new version uses the complete document in that file, or else the
+  copy in `meta.json`. If both are damaged, it starts a new
   list of processed turns and logs a warning. It also replaces damaged watermarks.
   The next saved turn repairs the files for old instances too.
 

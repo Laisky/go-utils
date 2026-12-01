@@ -87,7 +87,13 @@
       "TestUnsupportedLocksKeepPreviousBehavior",
       "TestRecallWithoutRemoteWriteAccess",
       "TestRecallWhileLocalCommitIsPending",
-      "TestDamagedSessionFilesAreRepaired"
+      "TestDamagedSessionFilesAreRepaired",
+      "TestInterruptedRecallKeepsNewerIndex",
+      "TestInterruptedWorkKeepsSessionDeleted",
+      "TestInterruptedFirstRecallRestoresNothing",
+      "TestInterruptedSweepKeepsNewRecord",
+      "TestSummariesWithoutWriteAccess",
+      "TestRecallWithoutControlFiles"
     ]
   },
   {
@@ -155,6 +161,8 @@
       "TestConcurrentOldAppendsAreKept",
       "TestEqualAppendsAreAllKept",
       "TestInterruptedJSONIsRewritten",
+      "TestLinkedFilesAreNotOutdated",
+      "TestReplacedDirectoryDoesNotBlockSession",
       "TestFileDirectoryConflictIsRejected",
       "TestProjectWideReadsFinishPendingCommits",
       "TestFailedJournalRetirementBlocksSession",

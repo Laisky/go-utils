@@ -134,6 +134,7 @@ func TestDamagedSessionFilesAreRepaired(t *testing.T) {
 		"end of an older document": {map[string]string{state: complete + `t":"2026"}`}, true},
 		"in both copies":           {map[string]string{state: complete + `}`, legacy: complete + `]}`}, true},
 		"unreadable":               {map[string]string{state: `0:00Z"}`}, true},
+		"emptied before a crash":   {map[string]string{state: ""}, true},
 		"unreadable copies":        {map[string]string{state: `0:00Z"}`, legacy: "\x00\x00"}, false},
 		"wrong type":               {map[string]string{state: `["one"]`}, true},
 		"watermarks":               {map[string]string{watermarks: `{"raw_event_count":1}1}`}, true},

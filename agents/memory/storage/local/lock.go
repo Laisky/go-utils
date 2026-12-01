@@ -15,6 +15,7 @@ import (
 	"github.com/Laisky/errors/v2"
 	"github.com/Laisky/zap"
 
+	"github.com/Laisky/go-utils/v6/agents/memory/internal/txn"
 	memorystorage "github.com/Laisky/go-utils/v6/agents/memory/storage"
 	"github.com/Laisky/go-utils/v6/log"
 )
@@ -101,7 +102,8 @@ func (engine *Engine) lockScope(ctx context.Context, project, key string) (held 
 	defer cancel()
 	if err = engine.root.MkdirAll(held.dir, engine.dirPerm); err != nil {
 		if !isWriteDenied(err) {
-			return held, errors.Wrap(err, "create memory transaction directory")
+			return held, errors.Join(errors.WithStack(txn.ErrCannotStart),
+				errors.Wrap(err, "create memory transaction directory"))
 		}
 		held.readOnly = err
 	}
@@ -132,7 +134,7 @@ func (engine *Engine) lockFile(ctx context.Context, held *scope, name string, ex
 		}
 	}
 	if err != nil {
-		return errors.Wrap(err, "open memory lock file")
+		return errors.Join(errors.WithStack(txn.ErrCannotStart), errors.Wrap(err, "open memory lock file"))
 	}
 	held.locks = append(held.locks, file)
 	for wait := minLockPoll; ; wait = min(2*wait, maxLockPoll) {
@@ -208,8 +210,8 @@ func (engine *Engine) lockMutation(ctx context.Context, project, storagePath str
 // transaction passes the key of its own session, which it has locked and
 // recovered already. Waiting for another session cannot deadlock: its journal
 // exists only while its owner commits, and an owner that commits no longer waits
-// for anyone. If a transaction cannot be completed, the read returns what is
-// stored, as in earlier versions.
+// for anyone. If a transaction cannot be found or completed, the read returns what
+// is stored, as in earlier versions.
 func (engine *Engine) settle(ctx context.Context, project, storagePath, own string) error {
 	session, _ := scopeOf(storagePath)
 	if session == "" || !isProject(project) || sessionKey(session) == own {
@@ -221,7 +223,8 @@ func (engine *Engine) settle(ctx context.Context, project, storagePath, own stri
 		return nil
 	}
 	if err != nil {
-		return errors.Wrap(err, "check for a pending memory transaction")
+		log.Shared.Debug("memory is read without checking for a pending transaction", zap.Error(err))
+		return nil
 	}
 	return engine.settleKey(ctx, project, key)
 }
@@ -234,7 +237,8 @@ func (engine *Engine) settleTree(ctx context.Context, project, storagePath, own 
 	}
 	names, err := engine.journals(controlRoot + "/" + project)
 	if err != nil {
-		return err
+		log.Shared.Debug("memory is read without checking for pending transactions", zap.Error(err))
+		return nil
 	}
 	for _, name := range names {
 		if key := strings.TrimSuffix(name, journalSuffix); key != own {

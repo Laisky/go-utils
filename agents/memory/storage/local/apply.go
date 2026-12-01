@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -46,6 +47,18 @@ func (p *preparation) run(changes []txn.Change) ([]txn.Change, error) {
 			return nil, errors.Wrapf(err, "check %s", change.Path)
 		}
 		kept = append(kept, change)
+	}
+	for index, change := range kept {
+		if change.Kind != txn.KindDelete {
+			continue
+		}
+		// Changing one name of a file also changes what its other names show, so
+		// the original content of a deleted name then proves nothing.
+		info, err := p.root.Stat(relative(change.Path))
+		isSame := func(other fs.FileInfo) bool { return os.SameFile(info, other) }
+		if err != nil || slices.ContainsFunc(p.opened, isSame) {
+			kept[index].BaseSum = ""
+		}
 	}
 	return kept, nil
 }
