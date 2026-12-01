@@ -8,7 +8,7 @@ type CommitOutcome uint8
 
 const (
 	// CommitOutcomeUncertain means publication happened but durability could not be
-	// confirmed. A crash may restore the preceding or the complete new generation.
+	// confirmed. A crash may restore the preceding or the complete new state.
 	CommitOutcomeUncertain CommitOutcome = iota
 	// CommitOutcomeDurable means all mutations committed durably; only subsequent
 	// housekeeping or acknowledgement failed. Repeating a non-idempotent operation

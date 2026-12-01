@@ -38,14 +38,19 @@ func (engine *StandardEngine) ListDirWithAbstract(
 	if err != nil {
 		return nil, err
 	}
-	if engine.hasTransactionBackend() {
-		ctx, cancel := context.WithTimeout(ctx, summaryTimeout)
-		defer cancel()
-		run := func(bound *StandardEngine) ([]DirectorySummary, error) {
-			return bound.ListDirWithAbstract(ctx, project, sessionID, root, depth, limit)
-		}
-		return transactionResult(ctx, engine, project, sessionID, run)
-	}
+	ctx, cancel := context.WithTimeout(ctx, summaryTimeout)
+	defer cancel()
+	return atomicResult(ctx, engine, project, sessionID,
+		func(bound *StandardEngine) ([]DirectorySummary, error) {
+			return bound.listDirWithAbstract(ctx, project, root, depth, limit)
+		})
+}
+
+// listDirWithAbstract summarizes a validated root within the caller's deadline
+// and transaction, if any.
+func (engine *StandardEngine) listDirWithAbstract(
+	ctx context.Context, project, root string, depth, limit int,
+) ([]DirectorySummary, error) {
 	if depth <= 0 {
 		depth = 8
 	}
@@ -54,19 +59,17 @@ func (engine *StandardEngine) ListDirWithAbstract(
 		limit = maxSummaryDirectories
 	}
 	limit = min(limit, maxSummaryDirectories)
-	ctx, cancel := context.WithTimeout(ctx, summaryTimeout)
-	defer cancel()
 	// Include initialization and retries in the actual HTTP-attempt budget. Local
 	// and custom backends remain subject to the bounded logical call loop below.
 	// The root is additional to the caller's child-entry limit, including its I/O.
-	ctx, err = files.WithMCPBudget(ctx, 2*(1+3*(limit+1)), maxSummaryWireBytes)
+	ctx, err := files.WithMCPBudget(ctx, 2*(1+3*(limit+1)), maxSummaryWireBytes)
 	if err != nil {
 		return nil, errors.Wrap(err, "set summary MCP budget")
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, errors.Wrap(err, "summary context")
 	}
-	entries, _, err := engine.storage.List(ctx, project, root, depth, limit)
+	entries, err := engine.listEntries(ctx, project, root, depth, limit)
 	if err != nil {
 		return nil, errors.Wrap(err, "list summary entries")
 	}

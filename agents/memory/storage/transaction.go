@@ -7,6 +7,13 @@ import "context"
 // project/session across clients and processes, including reads and maintenance.
 // A backend may serialize more broadly. Its callback receives an isolated Engine
 // view with read-your-writes behavior; that view must not escape the callback.
+// Callers may only change files below /memory/<sessionID> through it.
+//
+// A backend that finds that it cannot provide transactions must return
+// files.ErrVersioningUnsupported before calling fn. Memory engines then use its
+// ordinary operations. They never do so after fn was called. A view may also
+// implement WriteOptional(ctx, project, path, content) error to stage telemetry
+// that commits with the transaction but cannot fail it.
 //
 // A nil callback result commits every mutation atomically and durably. An error,
 // panic, or cancellation observed before commit discards every mutation. A lost commit
@@ -20,8 +27,17 @@ import "context"
 //
 // Implementations must coordinate every writer to the destination. Wrapping a
 // legacy backend with a process-local mutex does not satisfy this contract.
-// Existing Engine implementations do not acquire this capability implicitly.
+// Storage that implements files.VersionedStorage does not need to implement this
+// interface: memory.NewEngine builds equivalent transactions from file versions.
 type TransactionalEngine interface {
 	Engine
+	// TransactionOwner returns the storage whose operations Transaction uses. An
+	// implementation returns itself. A type that embeds transactional storage
+	// promotes Transaction, but that bypasses the type's own Read and Write, for
+	// example if those encrypt content. Because the promoted TransactionOwner
+	// returns the embedded value, memory.NewEngine detects this and uses only the
+	// type's ordinary operations. A wrapper that also overrides Transaction, and
+	// applies its changes to the view, overrides TransactionOwner to opt in.
+	TransactionOwner() Engine
 	Transaction(ctx context.Context, project, sessionID string, fn func(Engine) error) error
 }

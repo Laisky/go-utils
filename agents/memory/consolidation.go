@@ -14,11 +14,6 @@ import (
 
 // RunConsolidation derives observations from raw events and fact history to write bounded insight records.
 func (engine *StandardEngine) RunConsolidation(ctx context.Context, project, sessionID string) error {
-	if engine.hasTransactionBackend() {
-		return engine.transaction(ctx, project, sessionID, func(bound *StandardEngine) error {
-			return bound.RunConsolidation(ctx, project, sessionID)
-		})
-	}
 	if strings.TrimSpace(project) == "" {
 		return errors.Errorf("project is required")
 	}
@@ -28,6 +23,13 @@ func (engine *StandardEngine) RunConsolidation(ctx context.Context, project, ses
 		return err
 	}
 
+	return engine.atomically(ctx, project, sessionID, func(bound *StandardEngine) error {
+		return bound.consolidate(ctx, project, sessionID)
+	})
+}
+
+// consolidate derives insights within the caller's transaction, if any.
+func (engine *StandardEngine) consolidate(ctx context.Context, project, sessionID string) error {
 	rawEvents, err := engine.loadRawEvents(ctx, project, sessionID)
 	if err != nil {
 		return errors.Wrap(err, "load raw events")

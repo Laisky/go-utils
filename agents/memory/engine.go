@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/Laisky/errors/v2"
+	"github.com/Laisky/zap"
 
 	storageengine "github.com/Laisky/go-utils/v6/agents/memory/storage"
+	"github.com/Laisky/go-utils/v6/log"
 )
 
 // newStandardEngine validates config and creates a standard engine instance.
@@ -87,7 +89,7 @@ func newStandardEngine(storage storageengine.Engine, conf Config) (*StandardEngi
 		conf.HeuristicClient = llmClient
 	}
 
-	return &StandardEngine{storage: storage, heuristic: heuristic, conf: conf}, nil
+	return &StandardEngine{storage: withTransactions(storage), heuristic: heuristic, conf: conf}, nil
 }
 
 // BeforeTurn loads context and recalls memory facts to build model input items.
@@ -96,13 +98,14 @@ func (engine *StandardEngine) BeforeTurn(ctx context.Context, in BeforeTurnInput
 		return BeforeTurnOutput{}, errors.Wrap(err, "validate before-turn input")
 	}
 
-	if engine.hasTransactionBackend() {
-		run := func(bound *StandardEngine) (BeforeTurnOutput, error) {
-			return bound.BeforeTurn(ctx, in)
-		}
-		return transactionResult(ctx, engine, in.Project, in.SessionID, run)
-	}
+	return atomicResult(ctx, engine, in.Project, in.SessionID,
+		func(bound *StandardEngine) (BeforeTurnOutput, error) {
+			return bound.beforeTurn(ctx, in)
+		})
+}
 
+// beforeTurn prepares validated input within the caller's transaction, if any.
+func (engine *StandardEngine) beforeTurn(ctx context.Context, in BeforeTurnInput) (BeforeTurnOutput, error) {
 	conversation, convErr := normalizeBeforeTurnConversation(in)
 	if convErr != nil {
 		return BeforeTurnOutput{}, errors.Wrap(convErr, "normalize before-turn conversation")
@@ -134,7 +137,9 @@ func (engine *StandardEngine) BeforeTurn(ctx context.Context, in BeforeTurnInput
 			sessionBasePath(in.SessionID),
 			engine.conf.SearchLimit,
 		)
-		if searchErr == nil {
+		if searchErr != nil {
+			log.Shared.Debug("memory recall continues without search results", zap.Error(searchErr))
+		} else {
 			chunks = foundChunks
 		}
 	}

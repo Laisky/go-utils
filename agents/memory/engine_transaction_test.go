@@ -1,11 +1,8 @@
-//go:build linux
-
 package memory
 
 import (
 	"context"
 	"fmt"
-	"os"
 	"sync"
 	"testing"
 	"time"
@@ -15,7 +12,6 @@ import (
 
 	storageengine "github.com/Laisky/go-utils/v6/agents/memory/storage"
 	"github.com/Laisky/go-utils/v6/agents/memory/storage/local"
-	"github.com/Laisky/go-utils/v6/agents/memory/storage/transactionlocal"
 )
 
 // turnFaultBackend injects mutation and post-commit acknowledgement failures.
@@ -26,6 +22,9 @@ type turnFaultBackend struct {
 	loseAck    bool
 	writes     int
 }
+
+// TransactionOwner opts in: this wrapper overrides Transaction and its view.
+func (backend *turnFaultBackend) TransactionOwner() storageengine.Engine { return backend }
 
 // Transaction wraps only the isolated view, leaving real commit behavior intact.
 func (backend *turnFaultBackend) Transaction(ctx context.Context, project, session string, fn func(storageengine.Engine) error) error {
@@ -64,19 +63,10 @@ func (view *turnFaultView) Write(ctx context.Context, project, path, body string
 	return nil
 }
 
-// privateTransactionRoot creates a test-owned root with the transaction protocol's
-// private-write permissions, independently of the test runner's inherited umask.
-func privateTransactionRoot(t *testing.T) string {
-	t.Helper()
-	root := t.TempDir()
-	require.NoError(t, os.Chmod(root, 0o700))
-	return root
-}
-
 // newTurnBackend creates a durable backend and an already committed scaffold.
-func newTurnBackend(t *testing.T) *transactionlocal.Engine {
+func newTurnBackend(t *testing.T) *local.Engine {
 	t.Helper()
-	backend, err := transactionlocal.NewEngine(local.Config{RootDir: privateTransactionRoot(t)})
+	backend, err := local.NewEngine(local.Config{RootDir: t.TempDir()})
 	require.NoError(t, err)
 	require.NoError(t, backend.Transaction(context.Background(), recoveryProject, recoverySession, func(view storageengine.Engine) error {
 		seed, err := NewEngine(view, recoveryConfig())
@@ -167,10 +157,10 @@ func TestTransactionalTurnCommitAcknowledgementLost(t *testing.T) {
 func TestTransactionalTurnConcurrentInstances(t *testing.T) {
 	for _, same := range []bool{false, true} {
 		t.Run(fmt.Sprintf("same_%t", same), func(t *testing.T) {
-			root := privateTransactionRoot(t)
-			firstBackend, err := transactionlocal.NewEngine(local.Config{RootDir: root})
+			root := t.TempDir()
+			firstBackend, err := local.NewEngine(local.Config{RootDir: root})
 			require.NoError(t, err)
-			secondBackend, err := transactionlocal.NewEngine(local.Config{RootDir: root})
+			secondBackend, err := local.NewEngine(local.Config{RootDir: root})
 			require.NoError(t, err)
 			first, err := NewEngine(firstBackend, recoveryConfig())
 			require.NoError(t, err)

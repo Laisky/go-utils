@@ -167,9 +167,13 @@ type HeuristicFactResult struct {
 }
 
 // NewEngine creates a standard memory engine with pluggable storage backend.
-// It uses one durable boundary per lifecycle operation when the backend supports
-// transactions. Older storage backends still use independent writes and are not
-// qualified for durable concurrent turns; see docs/memory-transactions.md.
+//
+// Storage from local.NewEngine, mcp.NewEngine and files.NewMCPStorage gets atomic,
+// recoverable operations that are serialized per session across clients. So does
+// custom storage implementing storage.TransactionalEngine or
+// files.VersionedStorage. Other custom storage, and FileIO servers without file
+// versions, keep the historical independent writes, which are reported once in
+// the log. See docs/memory-transactions.md for guarantees and upgrade steps.
 func NewEngine(storage storageengine.Engine, conf Config) (*StandardEngine, error) {
 	return newStandardEngine(storage, conf)
 }

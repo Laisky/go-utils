@@ -1,5 +1,3 @@
-//go:build linux
-
 package memory
 
 import (
@@ -13,7 +11,8 @@ import (
 )
 
 // TestTransactionalOptionalMetricsFaults ensures corrupt telemetry does not block
-// assembly or persistence and that even a partially applied telemetry write rolls back.
+// assembly or persistence. For a custom transaction view without optional writes,
+// even a partially applied telemetry write rolls back.
 func TestTransactionalOptionalMetricsFaults(t *testing.T) {
 	for _, corrupt := range []bool{true, false} {
 		name := "partial_write"
@@ -62,6 +61,9 @@ type metricsWriteFaultBackend struct {
 	active bool
 	fired  int
 }
+
+// TransactionOwner opts in: this wrapper overrides Transaction and its view.
+func (backend *metricsWriteFaultBackend) TransactionOwner() storage.Engine { return backend }
 
 func (backend *metricsWriteFaultBackend) Transaction(ctx context.Context, project, session string, fn func(storage.Engine) error) error {
 	return backend.TransactionalEngine.Transaction(ctx, project, session, func(view storage.Engine) error {

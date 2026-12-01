@@ -9,22 +9,37 @@ import (
 )
 
 // AfterTurn persists turn events, writes tiered facts, and updates metadata.
+//
+// With transactional storage all of it commits together, and a model-assisted
+// extraction runs before the commit, without blocking the session. Its decisions
+// about facts that another turn changed meanwhile are dropped; the model is not
+// called again. Retry the same turn after an error: a committed turn is detected
+// while its ID is retained (Config.MaxProcessedTurns).
 func (engine *StandardEngine) AfterTurn(ctx context.Context, in AfterTurnInput) error {
 	if err := validateAfterTurnInput(in); err != nil {
 		return errors.Wrap(err, "validate after-turn input")
-	}
-
-	if engine.hasTransactionBackend() {
-		return engine.transaction(ctx, in.Project, in.SessionID, func(bound *StandardEngine) error {
-			return bound.AfterTurn(ctx, in)
-		})
 	}
 
 	conversation, err := normalizeAfterTurnConversation(in)
 	if err != nil {
 		return errors.Wrap(err, "normalize after-turn conversation")
 	}
+	var extraction *turnExtraction
+	if engine.heuristic != nil {
+		if extraction, err = engine.extractTurnFacts(ctx, in, conversation); err != nil {
+			return errors.Wrap(err, "extract turn facts")
+		}
+	}
 
+	return engine.atomically(ctx, in.Project, in.SessionID, func(bound *StandardEngine) error {
+		return bound.afterTurn(ctx, in, conversation, extraction)
+	})
+}
+
+// afterTurn persists a validated turn within the caller's transaction, if any.
+func (engine *StandardEngine) afterTurn(
+	ctx context.Context, in AfterTurnInput, conversation normalizedConversation, extraction *turnExtraction,
+) error {
 	if err := engine.ensureSessionScaffold(ctx, in.Project, in.SessionID); err != nil {
 		return errors.Wrap(err, "ensure session scaffold")
 	}
@@ -59,6 +74,7 @@ func (engine *StandardEngine) AfterTurn(ctx context.Context, in AfterTurnInput) 
 		now,
 		nowRFC3339,
 		persistInputItems,
+		extraction,
 	)
 	if err != nil {
 		return err
@@ -169,6 +185,7 @@ func (engine *StandardEngine) processTurnFacts(
 	now time.Time,
 	nowRFC3339 string,
 	persistInputItems []ResponseItem,
+	extraction *turnExtraction,
 ) (ActiveFactsIndex, error) {
 	activeIndex, err := engine.loadActiveFactsIndex(ctx, in.Project, in.SessionID)
 	if err != nil {
@@ -182,7 +199,11 @@ func (engine *StandardEngine) processTurnFacts(
 
 	facts := extractFacts(in.TurnID, nowRFC3339, persistInputItems)
 	deletedFactIDs := []string(nil)
-	if engine.heuristic != nil {
+	if extraction != nil {
+		result := extraction.resultFor(activeIndex.Facts)
+		facts = mergeFactCandidates(facts, result.UpdatedFacts)
+		deletedFactIDs = result.DeletedFactIDs
+	} else if engine.heuristic != nil {
 		heuristicResult, heuristicErr := engine.heuristic.ExtractAndMergeFacts(
 			ctx,
 			HeuristicFactInput{

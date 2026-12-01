@@ -66,113 +66,78 @@
       "TestArchiveFormatRejectsInvalid",
       "TestArchiveFailureDoesNotBlockRetention",
       "TestMaintenancePartialFailure",
-      {
-        "name": "TestTransactionalTurnCommitAcknowledgementLost",
-        "goos": [
-          "linux"
-        ]
-      },
-      {
-        "name": "TestTransactionalTurnConcurrentInstances",
-        "goos": [
-          "linux"
-        ]
-      },
-      {
-        "name": "TestTransactionalTurnRecordCompatibility",
-        "goos": [
-          "linux"
-        ]
-      },
-      {
-        "name": "TestTransactionalTurnMetadataReadFailure",
-        "goos": [
-          "linux"
-        ]
-      },
-      "TestTransactionalManagementValidatesBeforeBackend",
-      "TestTransactionalSummaryDeadlineAtAdmission",
-      {
-        "name": "TestTransactionalPublishedOutputs",
-        "goos": [
-          "linux"
-        ]
-      },
-      {
-        "name": "TestTransactionalSummarySnapshotMetadata",
-        "goos": [
-          "linux"
-        ]
-      },
-      {
-        "name": "TestBeforeTurnSearchFailureContract",
-        "goos": [
-          "linux"
-        ]
-      },
-      {
-        "name": "TestBeforeTurnPreservesLargePrompt",
-        "goos": [
-          "linux"
-        ]
-      },
-      {
-        "name": "TestBeforeTurnSearchBudgetIsOptional",
-        "goos": [
-          "linux"
-        ]
-      },
-      {
-        "name": "TestBeforeTurnRanksRecallFromLongInputTail",
-        "goos": [
-          "linux"
-        ]
-      },
-      {
-        "name": "TestTransactionalOptionalMetricsFaults",
-        "goos": [
-          "linux"
-        ]
-      },
-      {
-        "name": "TestTransactionalTurnEveryWriteFailure",
-        "goos": [
-          "linux"
-        ]
-      },
-      {
-        "name": "TestTransactionalTurnRetainedReceiptCompatibility",
-        "goos": [
-          "linux"
-        ]
-      },
-      {
-        "name": "TestTransactionalTurnMalformedMetadata",
-        "goos": [
-          "linux"
-        ]
-      }
+      "TestBeforeTurnPreservesLargePrompt",
+      "TestBeforeTurnSearchFailureContract",
+      "TestTransactionalTurnConcurrentInstances",
+      "TestTransactionalTurnRecordCompatibility",
+      "TestTransactionalTurnMetadataReadFailure",
+      "TestDefaultTurnHeuristicDoesNotBlockSession",
+      "TestDefaultMCPFirstTurn",
+      "TestDefaultMaintenanceKeepsIndependentProgress",
+      "TestDefaultLocalLegacyFixture",
+      "TestTurnExtractionKeepsNewerFacts",
+      "TestNewEngineTransactionSelection",
+      "TestDefaultUnversionedMCPCompatibility",
+      "TestEmbeddingWrappersAreNotBypassed",
+      "TestOversizedTurnDoesNotBlockSession",
+      "TestFullLogDoesNotBlockSession",
+      "TestServerDowngradeNeverFallsBack"
     ]
   },
   {
-    "package": "./agents/memory/storage/transactionlocal",
+    "package": "./agents/files",
     "tests": [
-      "TestTransactionReadOnlyDoesNotStage",
-      "TestTransactionPreservesUntouchedTimestamps",
-      "TestTransactionPublicationOutcome",
-      "TestVisibleReplayRequiresDurability",
-      "TestEmptyReadDoesNotChangeLayout",
-      "TestTransactionRootWritePermissions",
-      "TestTransactionPreservesUnrelatedPrefixedData",
-      "TestTransactionPreservesCrashLeftovers",
-      "TestTransactionImportedGenerationCompatibility",
-      "TestRootInitializationSyncScope",
-      "TestRetirementUnsealedMetadata",
-      "TestRetirementMissingReferences",
-      "TestAfterTurnDurabilityRetryPreservesExactState"
-    ],
-    "goos": [
-      "linux"
+      "TestMCPVersionedServerMutations",
+      "TestMCPUnversionedServerTraffic",
+      "TestMCPVersionProbe",
+      "TestMCPVersionedLostAcknowledgement",
+      "TestMCPVersionedOperations",
+      "TestMCPDeleteKeepsSharedDefaults",
+      "TestMCPIdenticalAppendIsNotProof"
+    ]
+  },
+  {
+    "package": "./agents/memory/internal/txn",
+    "tests": [
+      "TestRecordRoundTrip",
+      "TestDecodeRejectsDamage",
+      "TestDecodeRejectsForeignRecords",
+      "TestValidateSession",
+      "TestDecodeMemoryIsBounded"
+    ]
+  },
+  {
+    "package": "./agents/memory/internal/remote",
+    "tests": [
+      "TestStaleOwnerIsFenced",
+      "TestActiveOwnerRenewsLease",
+      "TestDelayedCommitCannotLandAfterAbort",
+      "TestLostCommitFinishedByAnotherClient",
+      "TestDelayedHelperCannotUndoLaterTransactions",
+      "TestForeignChangesArePreserved",
+      "TestPrunedOutcomeStaysUnknown",
+      "TestUnsupportedStateFailsClosed",
+      "TestUnversionedServerIsRejectedBeforeWork",
+      "TestAppendAfterForeignTruncateIsAppliedOnce",
+      "TestLargeContentIsCompared",
+      "TestConflictingShapeIsRejected"
+    ]
+  },
+  {
+    "package": "./agents/memory/storage/local",
+    "tests": [
+      "TestTransactionFaultAtEveryStep",
+      "TestRecoveryIsRepeatable",
+      "TestUncertainCommitNeedsDurabilityConfirmation",
+      "TestReplayRepairsTornFiles",
+      "TestReplayPreservesForeignAppends",
+      "TestOrdinaryWriteIsNotUndoneByReplay",
+      "TestTransactionLocking",
+      "TestTransactionScope",
+      "TestDamagedJournalFailsClosed",
+      "TestFileDirectoryConflictIsRejected",
+      "TestProjectWideReadsFinishPendingCommits",
+      "TestFailedJournalRemovalIsRetried"
     ]
   }
 ]

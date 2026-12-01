@@ -17,12 +17,10 @@ import (
 // Independent retention and summaries continue after ordinary archive/sweep failures.
 // Summary refresh also proceeds after an ordinary consolidation failure.
 // Consolidation and the success timestamp require all preceding stages to succeed.
+// With transactional storage each stage commits separately: a failed stage cannot
+// undo another one, such as the removal of expired facts, and turns of the same
+// session can proceed between stages.
 func (engine *StandardEngine) RunMaintenance(ctx context.Context, project, sessionID string) error {
-	if engine.hasTransactionBackend() {
-		return engine.transaction(ctx, project, sessionID, func(bound *StandardEngine) error {
-			return bound.RunMaintenance(ctx, project, sessionID)
-		})
-	}
 	if strings.TrimSpace(project) == "" {
 		return errors.Errorf("project is required")
 	}
@@ -36,26 +34,10 @@ func (engine *StandardEngine) RunMaintenance(ctx context.Context, project, sessi
 		return errors.Wrap(err, "maintenance canceled")
 	}
 
-	if err := engine.ensureSessionScaffold(ctx, project, sessionID); err != nil {
-		return errors.Wrap(err, "ensure session scaffold")
-	}
-
-	if err := ctx.Err(); err != nil {
-		return errors.Wrap(err, "maintenance canceled")
-	}
-
-	engine.recordMetrics(ctx, project, sessionID, nil)
-	contextEvents, err := engine.loadContextEventsWithFallback(ctx, project, sessionID)
-	if err != nil {
-		return errors.Wrap(err, "load context for maintenance")
-	}
-	if err := ctx.Err(); err != nil {
-		return errors.Wrap(err, "maintenance canceled")
-	}
-	if len(contextEvents) > engine.conf.RecentContextItems*2 {
-		if err = engine.compactRuntimeContext(ctx, project, sessionID, contextEvents, 0); err != nil {
-			return errors.Wrap(err, "compact runtime context")
-		}
+	if err := engine.atomically(ctx, project, sessionID, func(bound *StandardEngine) error {
+		return bound.prepareMaintenance(ctx, project, sessionID)
+	}); err != nil {
+		return err
 	}
 
 	// Keep the original successful ordering. Retained raw shards and partially
@@ -82,15 +64,14 @@ func (engine *StandardEngine) RunMaintenance(ctx context.Context, project, sessi
 	if !runStage("archive raw shards", func() error { return engine.archiveRawShards(ctx, project, sessionID) }) {
 		return errors.Join(stageErrors...)
 	}
-	if !runStage("sweep expired L1 facts", func() error {
-		return engine.sweepExpiredTierFacts(ctx, project, sessionID, memoryTierL1)
-	}) {
-		return errors.Join(stageErrors...)
-	}
-	if !runStage("sweep expired L2 facts", func() error {
-		return engine.sweepExpiredTierFacts(ctx, project, sessionID, memoryTierL2)
-	}) {
-		return errors.Join(stageErrors...)
+	for _, tier := range []string{memoryTierL1, memoryTierL2} {
+		if !runStage("sweep expired "+tier+" facts", func() error {
+			return engine.atomically(ctx, project, sessionID, func(bound *StandardEngine) error {
+				return bound.sweepExpiredTierFacts(ctx, project, sessionID, tier)
+			})
+		}) {
+			return errors.Join(stageErrors...)
+		}
 	}
 	if len(stageErrors) == 0 {
 		if !runStage("run consolidation", func() error { return engine.RunConsolidation(ctx, project, sessionID) }) {
@@ -99,13 +80,51 @@ func (engine *StandardEngine) RunMaintenance(ctx context.Context, project, sessi
 	}
 	// Summaries only describe current directory state; they do not require a
 	// successful archive or consolidation and are safe after partial cleanup.
-	if !runStage("refresh summaries", func() error { return engine.refreshSummaries(ctx, project, sessionID) }) {
+	if !runStage("refresh summaries", func() error {
+		return engine.atomically(ctx, project, sessionID, func(bound *StandardEngine) error {
+			return bound.refreshSummaries(ctx, project, sessionID)
+		})
+	}) {
 		return errors.Join(stageErrors...)
 	}
 	if len(stageErrors) != 0 {
 		return errors.Join(stageErrors...)
 	}
 
+	return engine.atomically(ctx, project, sessionID, func(bound *StandardEngine) error {
+		return bound.recordMaintenance(ctx, project, sessionID)
+	})
+}
+
+// prepareMaintenance creates missing files and compacts a large runtime context.
+func (engine *StandardEngine) prepareMaintenance(ctx context.Context, project, sessionID string) error {
+	if err := engine.ensureSessionScaffold(ctx, project, sessionID); err != nil {
+		return errors.Wrap(err, "ensure session scaffold")
+	}
+
+	if err := ctx.Err(); err != nil {
+		return errors.Wrap(err, "maintenance canceled")
+	}
+
+	engine.recordMetrics(ctx, project, sessionID, nil)
+	contextEvents, err := engine.loadContextEventsWithFallback(ctx, project, sessionID)
+	if err != nil {
+		return errors.Wrap(err, "load context for maintenance")
+	}
+	if err := ctx.Err(); err != nil {
+		return errors.Wrap(err, "maintenance canceled")
+	}
+	if len(contextEvents) > engine.conf.RecentContextItems*2 {
+		if err = engine.compactRuntimeContext(ctx, project, sessionID, contextEvents, 0); err != nil {
+			return errors.Wrap(err, "compact runtime context")
+		}
+	}
+
+	return nil
+}
+
+// recordMaintenance saves the time of a completely successful maintenance run.
+func (engine *StandardEngine) recordMaintenance(ctx context.Context, project, sessionID string) error {
 	meta, err := engine.loadMeta(ctx, project, sessionID)
 	if err != nil {
 		return errors.Wrap(err, "load meta")
@@ -132,57 +151,73 @@ func (engine *StandardEngine) archiveRawShards(ctx context.Context, project, ses
 	now := engine.conf.TimeNow().UTC()
 	for _, info := range filesInfo {
 		shardDate, ok := parseRawShardDate(info.Path)
-		if !ok {
+		if !ok || now.Sub(shardDate) < engine.conf.CompactionMinAge {
 			continue
 		}
-		if now.Sub(shardDate) < engine.conf.CompactionMinAge {
-			continue
-		}
-
-		body, readErr := engine.storage.Read(ctx, project, info.Path, 0, -1)
-		if readErr != nil {
-			return errors.Wrapf(readErr, "read raw shard %s", info.Path)
-		}
-		if strings.TrimSpace(body) == "" {
-			if delErr := engine.storage.Delete(ctx, project, info.Path, false); delErr != nil {
-				return errors.Wrapf(delErr, "delete empty raw shard %s", info.Path)
-			}
-			continue
-		}
-
-		compressed, compressErr := compressZstd(body)
-		if compressErr != nil {
-			return errors.Wrapf(compressErr, "compress raw shard %s", info.Path)
-		}
-
 		archivePath := archiveShardPath(sessionID, shardDate, path.Base(info.Path))
 		if engine.conf.ArchiveFormat == ArchiveFormatZstdBase64V1 {
 			archivePath += ".b64.json"
 		}
-		if writeErr := engine.writeVerifiedArchive(ctx, project, archivePath, compressed); writeErr != nil {
-			return errors.Wrapf(writeErr, "persist archive shard %s", archivePath)
+		if err = engine.archiveRawShard(ctx, project, sessionID, info.Path, archivePath, now); err != nil {
+			return err
 		}
-		if delErr := engine.storage.Delete(ctx, project, info.Path, false); delErr != nil {
-			return errors.Wrapf(delErr, "delete raw shard %s", info.Path)
+	}
+
+	return nil
+}
+
+// archiveRawShard replaces one raw shard by its archive in two transactions. A
+// transaction reads its own staged writes, so verifying the archive in the
+// transaction that writes it would prove nothing about storage. The second one
+// verifies the stored archive, and requires an unchanged shard, before deleting it.
+func (engine *StandardEngine) archiveRawShard(
+	ctx context.Context, project, sessionID, rawPath, archivePath string, now time.Time,
+) error {
+	var body string
+	var frame []byte
+	if err := engine.atomically(ctx, project, sessionID, func(bound *StandardEngine) error {
+		var err error
+		if body, err = bound.storage.Read(ctx, project, rawPath, 0, -1); err != nil {
+			return errors.Wrapf(err, "read raw shard %s", rawPath)
+		}
+		if strings.TrimSpace(body) == "" {
+			return errors.Wrapf(bound.storage.Delete(ctx, project, rawPath, false),
+				"delete empty raw shard %s", rawPath)
+		}
+		if frame, err = compressZstd(body); err != nil {
+			return errors.Wrapf(err, "compress raw shard %s", rawPath)
+		}
+		return errors.Wrapf(bound.writeArchive(ctx, project, archivePath, frame),
+			"persist archive shard %s", archivePath)
+	}); err != nil || frame == nil {
+		return err
+	}
+
+	return engine.atomically(ctx, project, sessionID, func(bound *StandardEngine) error {
+		if err := bound.verifyArchive(ctx, project, archivePath, frame); err != nil {
+			return errors.Wrapf(err, "persist archive shard %s", archivePath)
+		}
+		current, err := bound.storage.Read(ctx, project, rawPath, 0, -1)
+		if err != nil {
+			return errors.Wrapf(err, "read raw shard %s", rawPath)
+		}
+		if current != body {
+			return errors.Errorf("raw shard %s changed while it was archived; raw shard retained", rawPath)
+		}
+		if err = bound.storage.Delete(ctx, project, rawPath, false); err != nil {
+			return errors.Wrapf(err, "delete raw shard %s", rawPath)
 		}
 
 		summaryEvent := LogEvent{
 			ID:      "archive-" + now.Format("20060102T150405.000000000"),
 			TS:      now.Format(time.RFC3339),
 			Type:    "compact_summary",
-			Summary: "archived raw shard " + info.Path,
+			Summary: "archived raw shard " + rawPath,
 		}
-		if appendErr := engine.appendJSONL(
-			ctx,
-			project,
-			compactShardPath(sessionID, now),
-			[]LogEvent{summaryEvent},
-		); appendErr != nil {
-			return errors.Wrap(appendErr, "append archive compact summary")
-		}
-	}
-
-	return nil
+		return errors.Wrap(bound.appendJSONL(
+			ctx, project, compactShardPath(sessionID, now), []LogEvent{summaryEvent},
+		), "append archive compact summary")
+	})
 }
 
 // parseRawShardDate parses shard date from raw event path and returns parsed day and parse result.
@@ -272,7 +307,7 @@ func (engine *StandardEngine) refreshSummaries(ctx context.Context, project, ses
 
 // refreshDirectorySummary rewrites abstract and overview files based on current folder state.
 func (engine *StandardEngine) refreshDirectorySummary(ctx context.Context, project, dir string) error {
-	entries, _, err := engine.storage.List(ctx, project, dir, 3, 200)
+	entries, err := engine.listEntries(ctx, project, dir, 3, 200)
 	if err != nil {
 		return errors.Wrap(err, "list directory entries")
 	}

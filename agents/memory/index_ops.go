@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/Laisky/errors/v2"
+	"github.com/Laisky/zap"
 
 	storageengine "github.com/Laisky/go-utils/v6/agents/memory/storage"
+	"github.com/Laisky/go-utils/v6/log"
 )
 
 // loadActiveFactsIndex loads the exact active-facts index or rebuilds it.
@@ -84,6 +86,14 @@ func (engine *StandardEngine) rebuildActiveFactsIndex(
 	index := ActiveFactsIndex{
 		UpdatedAt: engine.conf.TimeNow().UTC().Format(time.RFC3339),
 		Facts:     active,
+	}
+	// The rebuilt index only saves work, so failing to keep it, for example on a
+	// read-only root, must not fail the transaction.
+	if optional, ok := engine.optionalWrites(); ok {
+		if err = optional.writeActiveFactsIndex(ctx, project, sessionID, index); err != nil {
+			log.Shared.Debug("rebuilt memory facts index was not stored", zap.Error(err))
+		}
+		return index, nil
 	}
 	if err = engine.writeActiveFactsIndex(ctx, project, sessionID, index); err != nil {
 		return ActiveFactsIndex{}, errors.Wrap(err, "write rebuilt active facts index")
@@ -245,11 +255,16 @@ func (engine *StandardEngine) writeMetrics(
 	return nil
 }
 
-// recordMetrics queues transactional telemetry or records it best-effort on
-// legacy storage. A nil mutation initializes the metrics record if absent.
+// recordMetrics stages telemetry that commits with the active transaction, or
+// records it best-effort without one. It never fails the operation. A nil
+// mutation initializes the metrics record if absent.
 func (engine *StandardEngine) recordMetrics(
 	ctx context.Context, project, sessionID string, update func(*MemoryMetrics),
 ) {
+	if optional, ok := engine.optionalWrites(); ok {
+		optional.recordMetrics(ctx, project, sessionID, update)
+		return
+	}
 	if view, ok := engine.storage.(*transactionStorage); ok {
 		if update == nil {
 			view.metrics.ensure = true

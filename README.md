@@ -195,8 +195,8 @@ make lint
 go test -race -cover ./...
 ```
 
-For full Linux memory storage qualification, run as a nonroot user: the real
-filesystem permission-denial test skips when run as root.
+Run the suite as a nonroot user on Unix. Memory storage tests that need real
+permission failures are skipped when run as root.
 
 Tongsuo-backed crypto integration tests need the `tongsuo` executable. CI builds the version pinned in its workflow; tests that depend on it are skipped when it is absent locally. A run with skipped integrations is not equivalent to the full CI environment. Threshold RSA key generation can also make the suite slow; see its [testing notes](crypto/threshold/signature/TESTING.md).
 

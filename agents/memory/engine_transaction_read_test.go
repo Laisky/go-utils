@@ -1,5 +1,3 @@
-//go:build linux
-
 package memory
 
 import (
@@ -18,6 +16,9 @@ type turnReadFaultBackend struct {
 	path  string
 	fired bool
 }
+
+// TransactionOwner opts in: this wrapper overrides Transaction and its view.
+func (backend *turnReadFaultBackend) TransactionOwner() storageengine.Engine { return backend }
 
 // Transaction wraps reads in an isolated generation without changing commit behavior.
 func (backend *turnReadFaultBackend) Transaction(ctx context.Context, project, session string, fn func(storageengine.Engine) error) error {

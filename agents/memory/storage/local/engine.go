@@ -43,11 +43,18 @@ type Config struct {
 }
 
 // Engine is a local filesystem implementation of the memory storage interface.
+//
+// It also implements storage.TransactionalEngine on the same root and the same
+// files; see Transaction. Locks and recovery records live in "@memory-txn", a
+// name that cannot be a project. Every process that writes to a root must use a
+// version that supports this protocol.
 type Engine struct {
 	limits   Limits
 	root     *os.Root
 	filePerm os.FileMode
 	dirPerm  os.FileMode
+	// lockWait bounds each lock acquisition, in addition to the caller's context.
+	lockWait time.Duration
 }
 
 // NewEngine creates a local storage engine rooted at conf.RootDir.
@@ -80,8 +87,8 @@ func NewEngine(conf Config) (*Engine, error) {
 
 	// Create the root with the (tightened) directory permission rather than a
 	// hard-coded 0o755, so the root itself is not world-traversable by default.
-	if err := os.MkdirAll(conf.RootDir, dirPerm); err != nil {
-		return nil, errors.Wrap(err, "mkdir local storage root")
+	if err := createRoot(conf.RootDir, dirPerm); err != nil {
+		return nil, errors.Wrap(err, "create local storage root")
 	}
 
 	root, err := os.OpenRoot(conf.RootDir)
@@ -101,6 +108,7 @@ func NewEngine(conf Config) (*Engine, error) {
 		root:     root,
 		filePerm: filePerm,
 		dirPerm:  dirPerm,
+		lockWait: defaultLockWait,
 	}, nil
 }
 
@@ -149,7 +157,17 @@ func (engine *Engine) Read(ctx context.Context, project, storagePath string, off
 	if offset < 0 || length < -1 {
 		return "", errors.New("offset must be >= 0 and length must be >= -1")
 	}
+	if err = engine.settle(ctx, project, storagePath, ""); err != nil {
+		return "", err
+	}
 
+	return engine.readUnlocked(ctx, project, relPath, offset, length)
+}
+
+// readUnlocked reads a validated relative path without transaction coordination.
+func (engine *Engine) readUnlocked(
+	ctx context.Context, project, relPath string, offset, length int64,
+) (string, error) {
 	projectRoot, err := engine.openProjectRoot(project, false)
 	if err != nil {
 		if errors.Is(err, errProjectRootNotFound) {
@@ -197,6 +215,11 @@ func (engine *Engine) Write(
 	if offset < 0 {
 		return errors.Errorf("offset must be >= 0")
 	}
+	release, err := engine.lockMutation(ctx, project, storagePath)
+	if err != nil {
+		return err
+	}
+	defer release()
 
 	projectRoot, err := engine.openProjectRoot(project, true)
 	if err != nil {
@@ -254,6 +277,18 @@ func (engine *Engine) Stat(ctx context.Context, project, storagePath string) (me
 		return memorystorage.FileInfo{}, errors.Wrap(err, "context done")
 	}
 
+	if _, _, err := normalizePath(storagePath, true); err != nil {
+		return memorystorage.FileInfo{}, errors.Wrap(err, "normalize path")
+	}
+	if err := engine.settle(ctx, project, storagePath, ""); err != nil {
+		return memorystorage.FileInfo{}, err
+	}
+
+	return engine.statUnlocked(project, storagePath)
+}
+
+// statUnlocked returns metadata without transaction coordination.
+func (engine *Engine) statUnlocked(project, storagePath string) (memorystorage.FileInfo, error) {
 	relPath, normalizedPath, err := normalizePath(storagePath, true)
 	if err != nil {
 		return memorystorage.FileInfo{}, errors.Wrap(err, "normalize path")
@@ -313,6 +348,11 @@ func (engine *Engine) Delete(ctx context.Context, project, storagePath string, r
 	if err != nil {
 		return errors.Wrap(err, "normalize path")
 	}
+	release, err := engine.lockMutation(ctx, project, storagePath)
+	if err != nil {
+		return err
+	}
+	defer release()
 
 	projectRoot, err := engine.openProjectRoot(project, false)
 	if err != nil {

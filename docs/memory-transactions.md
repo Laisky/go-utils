@@ -1,217 +1,249 @@
-# Transactional memory lifecycle
+# Memory transactions
 
-**Delivery status:** one public memory engine now selects the transaction
-boundary when its storage implements `storage.TransactionalEngine`. The
-ordinary local and MCP storage adapters do not yet implement that contract;
-their existing independent writes are not safe for concurrent or interrupted
-turns. This is an intermediate revision, not a complete fix for issue #145.
+`memory.NewEngine` makes each operation on a session atomic, recoverable and
+serialized across engines, processes and clients. There is one engine and one
+consistency model. Applications need no new constructor, option or storage root.
 
-The Linux `storage/transactionlocal` reference backend demonstrates the
-boundary on a private test root with `flock`, atomic rename and file/directory
-`fsync`. It is not the production migration path.
+## Which storage is covered
 
-```go
-backend, err := transactionlocal.NewEngine(local.Config{RootDir: "/data/memory-tx"})
-if err != nil {
-    return err
-}
-engine, err := memory.NewEngine(backend, memory.Config{})
-if err != nil {
-    return err
-}
-// engine implements memory.Engine and memory.Management.
-return engine.AfterTurn(ctx, turn)
+| Storage passed to `memory.NewEngine` | Result |
+| --- | --- |
+| `local.NewEngine` on Linux, macOS, the BSDs, illumos and Windows | Transactions on the existing root |
+| `mcp.NewEngine`, `files.NewMCPStorage`, `storage.FromFilesStorage`, with a FileIO server that enforces file versions | Transactions on the existing files; no server change is needed |
+| Custom storage implementing `storage.TransactionalEngine` or `files.VersionedStorage`, including its owner method | Transactions |
+| A type that embeds one of the backends above, for example to encrypt content | The previous independent writes through that type's own methods, and one warning in the log. See [wrappers](#wrappers). |
+| Other custom storage, or a FileIO server without file versions | The previous independent writes, and one warning per storage type in the log |
+| `local.NewEngine` on AIX, Solaris, Plan 9, js or wasip1 | Memory operations return an error, because there is no suitable file lock. Other file operations work as before. |
+
+Storage that keeps independent writes also keeps the previous risk: after a
+partial failure, a lost response or a concurrent call, events can be duplicated
+and updates lost. To remove it, upgrade the FileIO server, or implement one of
+these interfaces:
+
+- `files.VersionedStorage` needs atomic conditional writes and deletes of single
+  files, with version tokens that are never reused, even after a file is deleted.
+  The engine provides the multi-file protocol.
+- `storage.TransactionalEngine` suits a backend with its own transactions, such
+  as a database. Its documentation defines the contract.
+
+Server support is checked with a read that stores nothing, and the answer is kept
+for the life of the adapter. The previous behavior is only used if that check
+shows that the server has no versions. It is never used after a transaction has
+started, because of a connection error, or when a server stops returning
+versions. In that last case operations fail, so do not mix servers with and
+without versions.
+
+### Wrappers
+
+Embedding a backend in Go also promotes its transactional methods, which do not
+call the wrapper's own `Read` and `Write`. Using them could store unencrypted
+content. `NewEngine` therefore uses these methods only if `TransactionOwner` or
+`VersionOwner` returns the exact value passed to it, and a promoted owner method
+returns the embedded backend instead. To get transactions, a wrapper must
+override `Transaction`, wrap the view that its callback receives in the same way
+as its own methods, and override `TransactionOwner` to return itself. The
+equivalent for `files.VersionedStorage` is to override every versioned method
+and `VersionOwner`.
+
+## What is guaranteed
+
+- **Atomic:** all events, facts, indexes, both metadata copies, watermarks and
+  the processed-turn marker of an `AfterTurn` commit together, or none do.
+- **Recoverable:** an interrupted commit is finished by the next operation on its
+  session, in any process. Retry `AfterTurn` with the same `TurnID` and input
+  after any error; a committed turn is not applied again.
+- **Serialized:** transactions of one session do not overlap. Different sessions
+  do not block each other.
+- **Not blocked by models:** model-assisted fact extraction runs on a snapshot,
+  without holding the session. When its result is saved, decisions about facts
+  that another turn changed in the meantime are dropped. Newer facts are never
+  overwritten or deleted by older decisions, and the model is not called again.
+
+`BeforeTurn`, consolidation and directory summaries are one transaction each.
+Maintenance commits each stage separately, so a failed archive cannot undo the
+removal of expired facts. Archiving uses two transactions: the second one reads
+the stored archive back before it deletes the raw shard.
+
+Two things never fail an operation. Metrics commit together with the operation
+but are skipped if they cannot be written. Search only adds recall hints, so a
+search outage costs only those results. Failures on any other state abort the
+transaction.
+
+`AfterTurn` recognizes a repeated turn only while its ID is among the latest
+`Config.MaxProcessedTurns`. Model calls can be repeated, for example when two
+clients process the same turn at the same time.
+
+### Errors
+
+| Error | Meaning |
+| --- | --- |
+| `storage.PublishedCommit(err)` returns `CommitOutcomeDurable` | Committed. The next operation finishes applying it. |
+| `storage.PublishedCommit(err)` returns `CommitOutcomeUncertain` | The local journal is in place, but may not survive a power loss. Nothing has been applied. The next operation must make the journal durable before it applies it. |
+| `errors.Is(err, files.ErrOutcomeUnknown)` | The remote result could not be determined, for example because the connection is down. |
+| Any other error from local or versioned MCP storage | Not committed. |
+
+For `AfterTurn`, the response is always the same: retry the same turn. Other
+operations are not idempotent, so check the outcome before repeating them.
+`BeforeTurn` and `ListDirWithAbstract` also return their output when the error
+reports a published commit. Custom transactional storage may not classify errors.
+
+## Local storage
+
+Files keep their paths, contents, inodes, hard links and permissions. **There is
+no data migration.** Locks and journals are stored in `@memory-txn` in the
+storage root, a name that cannot be a project.
+
+1. A transaction takes its session's lock file and stages changes in memory.
+2. Before committing, it checks that every target can be written.
+3. It writes the changes to a journal, flushes it, renames it into place and
+   flushes the directories. **This is the commit point.**
+4. It changes the files in place, flushes them, removes the journal and flushes
+   its removal, all before releasing the lock.
+
+Recovery writes the journal again before using it, and rewrites every byte of
+the changed files. After a failed `fsync`, the operating system can report later
+flushes as successful even though data was lost, so neither the journal nor a
+file that merely looks complete can be trusted.
+
+If flushing the removal fails, the journal is put back before the lock is
+released, so it must be retired before anything else can change.
+
+Ordinary `Write` and `Delete` calls below `/memory` take the same locks and
+finish a pending journal first. Ordinary reads finish one in their session, and
+`List` and `Search` in every session they include, but reads otherwise take no
+lock. As before, a read that overlaps a commit can mix old and new content, even
+within one file. Use `Transaction` for consistent reads.
+
+Limits:
+
+- A lock wait ends with the caller's context, or after 30 seconds. A transaction
+  callback must not change the same session through the original engine.
+- One transaction can change 16,384 files and stage 64 MiB. It cannot delete a
+  directory, use one path as both a file and a directory, or change one file
+  through two names, such as hard links. Overwriting part of a file reads all of
+  it, within `Limits.MaxReadBytes`.
+- The filesystem must support file locks, atomic renames and flushes. Do not
+  assume that network filesystems do.
+- On Windows, file contents are flushed, but directory entries cannot be. A
+  commit survives a process crash, but is not guaranteed to survive a power loss.
+  Windows and macOS builds are cross-compiled and vetted, but this change was
+  only run on Linux.
+- If applying a committed change fails, for example because the disk is full,
+  that session returns the error until the cause is fixed. It then recovers
+  without losing data.
+- The process needs write access to the storage root to create `@memory-txn`.
+  A root without it can be read, unless a transaction is waiting to be applied.
+  Recall then works without storing metrics or a rebuilt fact index.
+- A damaged or unknown journal blocks its own session, and operations on all
+  sessions, such as listing or deleting `/memory`. It is never changed or
+  removed. Back up the root before you investigate.
+
+## Remote FileIO storage
+
+Each session has a control file at `/.memory-txn/<hash>.json`. Every change to it
+is conditional on its version:
+
+1. A client takes a short lease by updating the control file, and renews it while
+   it works.
+2. It commits by replacing the lease with a compressed journal, on condition that
+   the lease is unchanged. **This is the commit point.** A client whose lease was
+   taken over can no longer commit.
+3. It changes each file on condition of that file's version before the
+   transaction, then releases the session. Any client can finish this step, and
+   competing clients still apply each change once.
+
+Other clients take over an unfinished commit after one second. They take over a
+lease after seeing it unchanged for its whole duration (15 seconds) on their own
+clock, so clocks need not agree. If a commit response is lost, the client finds
+the outcome in the control file. If the commit is not there, the client first
+changes the control file, so that a delayed request can no longer succeed.
+
+Limits:
+
+- One transaction's compressed journal, and each of its changes, must fit in one
+  server write (2 MB by default). The commit request is padded to the size of the
+  largest change, so the server rejects a larger one before anything changes.
+- No file may grow past the server's file limit. This is checked before the
+  commit point, so set `MaxFileBytes` if the server's limit is not the default
+  10,000,000 bytes. The append-only `log.jsonl`, `context.jsonl` and
+  `memory_facts.jsonl` can reach it in a long-lived session. As before, saving new
+  turns then fails until the file is made smaller, but recall and maintenance
+  keep working.
+- If the server still refuses a change after the commit point, for example
+  because its quota is full or `MaxFileBytes` is too high, every operation on that
+  session returns the error. To resolve it, free quota, raise the server's limit,
+  or back up the file and make it smaller with an ordinary write. The next
+  operation then finishes the commit.
+- Waiting for a session is bounded only by the caller's context. A call can
+  outlive its context by up to three seconds to resolve and apply a commit and to
+  release its lease. With `files.WithMCPBudget`, all of this counts towards the
+  budget. If the budget runs out, others may have to wait for the lease to expire.
+- Transactions are not coordinated with reads of other sessions, or with ordinary
+  reads. These can see a commit that is only partly applied.
+- Content must be valid UTF-8, so set `Config.ArchiveFormat` to
+  `ArchiveFormatZstdBase64V1`. Binary archives are rejected and keep their raw
+  data.
+- Unconditional writes by other programs do not take part. If one changes a file
+  during a commit, appended data from both is kept and the changed file is not
+  deleted, but a complete replacement wins. Do not edit memory files directly.
+- One race cannot be excluded with single-file conditions. A request to create a
+  file could be delayed until a later transaction has deleted that same file, and
+  would then recreate it. Memory only deletes daily or weekly shards after
+  `CompactionMinAge` or their retention period (one day or more by default), so
+  avoid making these very short.
+- The server may index control files and keep their history, like other files.
+  Never delete them while clients are running.
+
+`MCPStorage.Write` and `Delete` also work with servers that require versions for
+every change, outside transactions as well. They stay unconditional: each call
+uses the version that is current when it is sent. Recursive deletion removes one
+file at a time and is not atomic. Each call deletes a file at most once, at the
+version it first saw. If the file changes meanwhile, it is kept and the call
+returns `files.ErrVersionConflict`. This also protects a shared `@DEFAULT` file
+that becomes visible when a project's own file is deleted. An append or delete
+whose response was lost returns `files.ErrOutcomeUnknown` if its result cannot be
+proven. Finding the same text in the file does not prove that an append
+succeeded. Requests to older servers are unchanged.
+
+## Upgrade and rollback
+
+**Upgrade.** Stop every process that writes to the same local root or remote
+project, then start the new version. Old versions do not take the locks or
+leases, so running both at once has the previous risks. They can, however, be
+used one after the other on the same data. The new version does not repair
+duplicates or gaps left by earlier failures.
+
+**Rollback.** Old versions do not know about journals, so finish them first:
+
+1. Stop every new-version writer.
+2. Local: run `find <root>/@memory-txn -name '*.journal'`. For each result, use
+   the new version to run one operation on that session, for example
+   `BeforeTurn`, until none are left.
+   Remote: check that no control file contains `"state":"committed"`. Finish any
+   that does in the same way.
+3. Start the old version. It ignores the lock and control files. Keep them if
+   you plan to upgrade again.
+
+Do not start an old version while a journal is pending. After the next upgrade,
+that journal would be applied over newer data.
+
+## Verification
+
+The tests use the ordinary constructors with a strict comparison of the complete
+persisted state:
+
+- **Local:** errors and real process exits at every commit step, repeatedly
+  interrupted recovery, failed flushes, torn files, several processes, real
+  permission failures, and randomized comparison with ordinary file operations.
+- **Remote:** every lost response and client failure, expired leases, delayed
+  requests, competing and delayed helpers, and changes by other programs. The test
+  server enforces the deployed protocol, but it is not evidence of a deployment's
+  durability.
+- **Compatibility:** `agents/memory/testdata/legacy_session_v6.json` is an
+  immutable storage tree written by the last release without transactions.
+
+```sh
+go test -race ./agents/...
 ```
 
-Every AfterTurn operation now commits scaffold, raw/runtime/legacy events,
-facts, active index, watermarks, and processed metadata together.
-A failed mutation aborts the transaction even where the historical engine treats
-that mutation as best effort. BeforeTurn compaction and every Management
-operation use the same required-state boundary. Only after that boundary
-acknowledges success does the engine attempt metrics in a separate transaction
-with a short deadline. A failed or malformed metrics record does not invalidate
-model input or a complete turn, and partial telemetry mutations roll back.
-Calls on independent engine/backend instances coordinate through the backend.
-The local backend serializes mutations across the entire destination, a stronger
-boundary than one session. A mutable transaction opens its current snapshot
-without copying and stages a private generation only at its first mutation.
-Mutable no-op calls do not copy or republish a generation. If they see a
-published pointer, they confirm its directory durability before acknowledging
-success; ordinary read-only snapshots do not perform this barrier. The optional
-`storage.ReadTransactionalEngine` capability provides shared read-only snapshots;
-its views reject mutations. `ListDirWithAbstract` remains a lazy mutable
-transaction because missing abstracts may legitimately be created. Model-assisted callbacks run inside that boundary and must honor
-context deadlines; they must not re-enter the same backend or perform external
-side effects that require storage rollback.
-
-A callback error, panic, or cancellation observed before publication exposes no
-changes. A crash before publication leaves the previous generation readable.
-Atomicity does not imply that repeating an operation is safe.
-
-Post-publication errors from the local backend carry `storage.CommitError`:
-
-- `CommitOutcomeDurable`: the complete commit is durable; only housekeeping or
-  acknowledgement failed. Do not repeat a non-idempotent operation to recover
-  from this diagnostic.
-- `CommitOutcomeUncertain`: the complete new generation was published, but its
-  durability could not be confirmed. A restart may recover the old or new
-  complete generation. The SDK does not silently replay a callback.
-
-`storage.PublishedCommit(err)` recognizes these outcomes through wrapped errors.
-Absence of a classification (including errors from other providers) does not
-prove rollback. `BeforeTurn` and `ListDirWithAbstract` return their prepared
-output together with a classified post-publication diagnostic, so callers can
-inspect the result and outcome without repeating work just to retrieve output.
-They return no output for pre-publication/ordinary failures. Required storage
-errors remain visible and are never silently discarded.
-
-For `AfterTurn`, retry the same immutable TurnID/input after an uncertain result:
-the retained marker suppresses replay if the first attempt committed. The
-existing bounded processed-turn window remains; this is not unlimited historical
-duplicate suppression. Do not reuse a TurnID with different input or retry it
-after it has aged out of that window.
-
-Metrics are optional operational counts, not durable receipts. Counters can
-undercount when telemetry storage fails or when the required operation does not
-return a successful acknowledgement. Deliberate acknowledged BeforeTurn calls
-can count the same recall again. Consolidation deduplicates stable insight IDs;
-unchanged-state retries do not add insights or increment its run counter again,
-including after a lost acknowledgement. Changed facts can still create new
-insights. No operation-ID requirement or record format is introduced.
-
-The transaction contract requires isolated read-your-writes views, durable
-atomic commit and cross-client serialization. Non-idempotent operations inside
-the view must never blindly retry an ambiguous individual write. In particular,
-the current MCP adapter's retried append protocol does not satisfy the contract;
-a remote transactional implementation must provide server-side commit and
-operation idempotency before advertising this capability. The new engine does
-not claim to repair legacy data or give remote FileIO/MCP a transaction feature.
-
-## Migration and rollback
-
-The local backend has a new explicit destination layout; it is not a drop-in
-replacement pointed at an existing local-storage root. JSON/JSONL records inside
-its active generation retain the existing paths and contents. Existing readers
-can read exported records without a new format decoder. Legacy writers are safe
-only when invoked inside a backend transaction's callback; wrapping each
-individual Write in a transaction does not make an entire turn atomic.
-
-1. Stop all writers, compaction and maintenance against the source destination.
-   Back up its complete content. Reconcile any pre-existing partial turns or
-   duplicates before migration; this API does not infer a missing legacy commit.
-2. Create a separate empty transactional destination. Copy the legacy project
-   files through one `backend.Transaction` callback using its supplied Engine
-   view. Read back and compare the complete project tree before switching.
-3. Switch every reader and writer together to the transactional engine/backend.
-   Do not mix old nonparticipating processes with new writers. Keep the source
-   offline as the rollback snapshot; it will become stale after new commits.
-4. To roll back after new writes, stop all participants and export the active
-   generation through backend reads to a separate legacy destination. Compare
-   complete contents, then restart legacy clients there. Reverting only the
-   executable while sharing the transaction root is unsupported.
-
-A custom backend may allow coordinated rolling deployment when both old and new
-application versions participate in its transaction protocol. Record-format
-compatibility alone does not authorize mixed nontransactional writers. Keeping
-an old writer inside `Transaction` and using the old reader on committed records
-is covered by compatibility tests.
-
-## Verification scope
-
-The retained `memory_integrity_repro` tests intentionally demonstrate limitations
-of the unchanged legacy and MCP paths. Their failures are not fixed by silently
-switching those APIs. The new untagged Linux acceptance tests exercise rollback
-before and after every required AfterTurn write, post-commit lost acknowledgement,
-independent concurrent engines with identical/distinct turns, complete record
-compatibility and concurrent turn/compaction/maintenance. They reuse the strict
-historical recovery oracle, including its corrupt-value negative control.
-The backend tests separately exercise process locking and crash publication.
-
-The local implementation copies a complete generation on the first mutation of
-each write transaction, including separate telemetry writes. Unchanged files retain permissions and modification times,
-so an unrelated session write does not refresh their Stat/summary timestamps.
-Mutating calls still have a storage and latency cost proportional to the dataset,
-making this implementation suitable only for bounded local datasets.
-It is not a scalable database or a distributed/NFS transaction service. Consult
-the backend documentation for its filesystem assumptions and retained generations.
-
-Initialization rejects group/world-writable or foreign-owned transaction roots,
-and unsafe writable ancestry (trusted sticky directories such as `/tmp` are
-allowed). It does not chmod caller directories. Runtime checks reject replaced
-roots and unsafe lock/control files. This enforcement applies to the new
-transaction backend only; existing local/MCP APIs and caller-selected payload
-permissions are unchanged. See the backend README for trusted-owner and import
-assumptions. Public management input validation runs before backend admission,
-and the ten-second summary deadline covers locking and any lazy staging.
-
-Initialization synchronizes only newly created directories and their necessary
-parent entries; existing roots do not require opening unrelated ancestors for
-fsync. Snapshot copying supports readable/traversable readonly subdirectories by
-restoring their original permissions and times after private staging. Cleanup
-retires only the validated previous active snapshot: unrelated prefix matches and
-unreferenced crash leftovers are never automatically deleted. Reserve space for
-those leftovers and inspect them only during coordinated operator maintenance.
-
-The local backend now persists versioned private retirement-ownership metadata
-before replacing a snapshot. This allows reopening after a crash or cleanup
-failure leaves an explicitly imported/custom predecessor. It never adopts an
-unrelated prefixed directory from its name, and never garbage-collects leftovers
-during reopening. Publication, previous-removal durability and ownership-record
-removal have separate barriers. Logical memory records and the `current` pointer
-format remain unchanged; this metadata adds no caller operation-ID requirement.
-Upgrade all participating transactionlocal writers together. Earlier revisions
-retain their known failure-state limitation; portable rollback/recovery uses a
-quiescent verified active-generation export, not inferred ownership of siblings.
-See the backend README for sealed-record, partial-write and physical-identity
-backup limits. For BeforeTurn, the full prompt is preserved while retrieval uses a separate,
-UTF-8-safe backend query capped at 4,096 bytes. For long prompts, rank facts and
-insights against bounded head and tail samples so trailing instructions remain
-eligible without full-prompt work per candidate. Known optional Search budget
-exhaustion does not abort model input assembly. Other transaction-bound Search
-failures, and failures of required record reads or writes, still abort rather
-than committing partial state.
-
-## Remaining release gates for #145
-
-Keep `memory.NewEngine`, `local.NewEngine`, `mcp.NewEngine`, and their existing
-configuration and return types. `storage.FromFilesStorage` and the general
-`agents/files.Storage` interface also serve non-memory callers; do not add
-mandatory memory-specific methods to that interface. The intermediate
-compatibility path is not permission to ship independent writes as safe.
-Remove it from memory mutation admission once the supported adapters are live,
-and give unsupported custom adapters an explicit capability diagnostic.
-
-**Local.** Use the existing configured root and scope staging to the affected
-project, not the entire root. Keep existing project/file operations participating
-in the same lock and recovery mechanism, including maintenance. A versioned
-private journal or manifest must have a namespace disjoint from valid legacy
-projects. Validate lock, ownership, and data before publishing; retain original
-data until the new state is proven complete and durable. A restart must reconcile
-each recorded intermediate state without assuming a directory name proves
-ownership. Require old processes to be quiescent before opening the upgraded
-root. Rollback means stop new writers and verify an export of the latest
-committed state before restoring old layout, not blindly starting a legacy writer.
-Qualify the chosen cross-process lock, file publication and durability primitives
-on native Linux, macOS and Windows before changing defaults.
-
-**Remote.** The FileIO server is [Laisky/laisky-blog-graphql](https://github.com/Laisky/laisky-blog-graphql/tree/40b19c42cf75884cf5d94a08bcb02db604d9b5c4).
-Its [memory lifecycle service](https://github.com/Laisky/laisky-blog-graphql/blob/40b19c42cf75884cf5d94a08bcb02db604d9b5c4/internal/mcp/memory/service.go)
-puts the request guard in a session SQL transaction, but the
-[storage adapter](https://github.com/Laisky/laisky-blog-graphql/blob/40b19c42cf75884cf5d94a08bcb02db604d9b5c4/internal/mcp/memory/storage_adapter.go)
-delegates calls to FileIO individually. A FileIO
-[write](https://github.com/Laisky/laisky-blog-graphql/blob/40b19c42cf75884cf5d94a08bcb02db604d9b5c4/internal/mcp/files/service_write_delete.go)
-uses its own tenant mutation transaction. These boundaries do not commit
-the files together with the guard. For the server-native lifecycle, make
-the adapter participate in one database transaction with the guard and
-underlying FileIO changes. For SDK clients passing an MCP storage adapter
-to `memory.NewEngine`, negotiate a bounded revision-checked mutation batch:
-read a stable revision, stage locally, then atomically check revisions and apply
-all changes along with an immutable operation receipt in one database commit.
-Reuse the FileIO tenant lock and physical-project authorization and ensure
-ordinary FileIO writers advance the same revision. On response loss reconcile
-the same authenticated operation ID; distinguish committed, aborted and unknown.
-Do not expose a client-side multi-tool fallback. Ship the server capability before
-the SDK relies on it; refresh cached schemas, test independent clients against
-the real server, and retain the existing data schema and bounded TurnID contract.
-There is no server implementation or deployed attestation of that contract in
-this revision.
+On Unix, run the tests as a nonroot user. The permission tests are skipped as root.

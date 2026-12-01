@@ -1,5 +1,3 @@
-//go:build linux
-
 package memory
 
 import (
@@ -20,6 +18,9 @@ type beforeTurnSearchBackend struct {
 	fail  bool
 	calls int
 }
+
+// TransactionOwner opts in: this wrapper overrides Transaction and its view.
+func (backend *beforeTurnSearchBackend) TransactionOwner() storageengine.Engine { return backend }
 
 // Transaction wraps the isolated view so Search errors occur inside the real transaction.
 func (backend *beforeTurnSearchBackend) Transaction(
@@ -61,8 +62,8 @@ func (view *beforeTurnSearchView) Search(
 	return view.backend.search(view.Engine, ctx, project, query, prefix, limit)
 }
 
-// TestBeforeTurnSearchFailureContract distinguishes legacy best-effort assembly
-// from transactional rollback, with healthy controls proving both engines prepare input.
+// TestBeforeTurnSearchFailureContract keeps the historical contract with and
+// without transactions: a search outage costs only the search results.
 func TestBeforeTurnSearchFailureContract(t *testing.T) {
 	for _, transactional := range []bool{false, true} {
 		api := "legacy"
@@ -94,22 +95,16 @@ func TestBeforeTurnSearchFailureContract(t *testing.T) {
 					Project: recoveryProject, SessionID: recoverySession, TurnID: "query", CurrentInput: current,
 				})
 				require.Equal(t, 1, fault.calls, "nonempty query must actually reach Search")
-				if transactional && fail {
-					require.ErrorIs(t, err, errBeforeTurnSearchFixture)
-					require.Equal(t, BeforeTurnOutput{}, out, "aborted request must return no prepared input")
-					require.Equal(t, before, turnSnapshot(t, backend), "aborted search must not persist recall metrics or other mutations")
-				} else {
-					require.NoError(t, err)
-					require.NotEmpty(t, out.InputItems)
-					require.NotEmpty(t, out.RecallFactIDs, "a recalled fact makes the persisted metrics change observable")
-					require.Contains(t, out.InputItems, current[0])
-					reader, err := NewEngine(backend, conf)
-					require.NoError(t, err)
-					metrics, err := reader.loadMetrics(t.Context(), recoveryProject, recoverySession)
-					require.NoError(t, err)
-					require.Equal(t, len(out.RecallFactIDs), metrics.RecallCount)
-					require.NotEqual(t, before, turnSnapshot(t, backend), "successful assembly persists recall metrics")
-				}
+				require.NoError(t, err)
+				require.NotEmpty(t, out.InputItems)
+				require.NotEmpty(t, out.RecallFactIDs, "a recalled fact makes the persisted metrics change observable")
+				require.Contains(t, out.InputItems, current[0])
+				reader, err := NewEngine(backend, conf)
+				require.NoError(t, err)
+				metrics, err := reader.loadMetrics(t.Context(), recoveryProject, recoverySession)
+				require.NoError(t, err)
+				require.Equal(t, len(out.RecallFactIDs), metrics.RecallCount)
+				require.NotEqual(t, before, turnSnapshot(t, backend), "successful assembly persists recall metrics")
 			})
 		}
 	}

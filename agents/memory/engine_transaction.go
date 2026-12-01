@@ -2,19 +2,69 @@ package memory
 
 import (
 	"context"
+	"fmt"
+	"reflect"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Laisky/errors/v2"
+	"github.com/Laisky/zap"
 
+	"github.com/Laisky/go-utils/v6/agents/files"
+	"github.com/Laisky/go-utils/v6/agents/memory/internal/remote"
+	"github.com/Laisky/go-utils/v6/agents/memory/internal/txn"
 	storageengine "github.com/Laisky/go-utils/v6/agents/memory/storage"
+	"github.com/Laisky/go-utils/v6/log"
 )
 
-// hasTransactionBackend reports whether the outer storage owns a durable
-// transaction boundary. A transaction-bound engine does not re-enter it.
-func (engine *StandardEngine) hasTransactionBackend() bool {
-	_, ok := engine.storage.(storageengine.TransactionalEngine)
-	return ok
+// diagnosedStorage records storage types already reported as not transactional,
+// because applications may create one engine per request.
+var diagnosedStorage sync.Map
+
+// ordinaryStorage hides methods that backend only promotes from embedded storage.
+type ordinaryStorage struct{ storageengine.Engine }
+
+// withTransactions returns the strongest transaction boundary for backend: its
+// own, or one built on versioned files. Other custom storage keeps using its own
+// operations. That includes a wrapper that only promotes these capabilities from
+// an embedded backend, because they would bypass its Read and Write.
+func withTransactions(backend storageengine.Engine) storageengine.Engine {
+	transactional, promoted := backend.(storageengine.TransactionalEngine)
+	if promoted && isOwner(transactional.TransactionOwner(), backend) {
+		return backend
+	}
+	versioned, ok := backend.(files.VersionedStorage)
+	if ok && isOwner(versioned.VersionOwner(), backend) {
+		return remote.New(versioned, remote.Options{})
+	}
+	if _, ok := backend.(*txn.View); ok { // Already inside a transaction.
+		return backend
+	}
+	warnNotTransactional(backend, "implement storage.TransactionalEngine or files.VersionedStorage, "+
+		"including its owner method")
+	if promoted {
+		return ordinaryStorage{backend}
+	}
+	return backend
+}
+
+// isOwner reports whether owner is exactly backend, without panicking on values
+// that cannot be compared.
+func isOwner(owner, backend any) bool {
+	value := reflect.ValueOf(backend)
+	return owner != nil && value.IsValid() && value.Comparable() && owner == backend
+}
+
+// warnNotTransactional reports once per storage type that interrupted or
+// concurrent turns are not protected, and how to change that.
+func warnNotTransactional(backend storageengine.Engine, remedy string) {
+	name := fmt.Sprintf("%T", backend)
+	if _, reported := diagnosedStorage.LoadOrStore(name, struct{}{}); !reported {
+		log.Shared.Warn("memory storage has no transactions; interrupted or concurrent turns may be "+
+			"duplicated or lost, see docs/memory-transactions.md",
+			zap.String("storage", name), zap.String("remedy", remedy))
+	}
 }
 
 // inTransaction reports whether persistence failures must abort the active unit.
@@ -23,11 +73,17 @@ func (engine *StandardEngine) inTransaction() bool {
 	return ok
 }
 
-// transaction runs fn against an isolated storage view without changing shared
-// engine fields or duplicating the business logic.
-func (engine *StandardEngine) transaction(
+// atomically runs fn as one transaction on an engine bound to its view, joining
+// an active transaction. Storage without transactions runs fn directly, as it
+// always has. That includes a server without file versions, which is detected
+// before fn is called; a transaction that has started never falls back.
+func (engine *StandardEngine) atomically(
 	ctx context.Context, project, sessionID string, fn func(*StandardEngine) error,
 ) error {
+	backend, ok := engine.storage.(storageengine.TransactionalEngine)
+	if !ok {
+		return fn(engine)
+	}
 	if strings.TrimSpace(project) == "" {
 		return errors.New("project is required")
 	}
@@ -37,9 +93,10 @@ func (engine *StandardEngine) transaction(
 	if err := ctx.Err(); err != nil {
 		return errors.Wrap(err, "start memory transaction")
 	}
-	backend := engine.storage.(storageengine.TransactionalEngine)
 	var metrics optionalMetrics
-	if err := backend.Transaction(ctx, project, sessionID, func(view storageengine.Engine) error {
+	started := false
+	err := backend.Transaction(ctx, project, sessionID, func(view storageengine.Engine) error {
+		started = true
 		storage := &transactionStorage{view: view}
 		bound := *engine
 		bound.storage = storage
@@ -54,20 +111,25 @@ func (engine *StandardEngine) transaction(
 		}
 		metrics = storage.metrics
 		return nil
-	}); err != nil {
+	})
+	if !started && errors.Is(err, files.ErrVersioningUnsupported) {
+		warnNotTransactional(engine.storage, "upgrade the FileIO server to one that enforces file versions")
+		return fn(engine)
+	}
+	if err != nil {
 		return errors.Wrap(err, "memory transaction")
 	}
 	engine.persistOptionalMetrics(ctx, backend, project, sessionID, metrics)
 	return nil
 }
 
-// transactionResult returns output for a successful or visibly published unit,
-// but does not expose output from an aborted transaction.
-func transactionResult[T any](
+// atomicResult is atomically for work that returns a value. Output is returned
+// with the error of a published transaction, but never for an aborted one.
+func atomicResult[T any](
 	ctx context.Context, engine *StandardEngine, project, sessionID string, fn func(*StandardEngine) (T, error),
 ) (T, error) {
 	var out T
-	err := engine.transaction(ctx, project, sessionID, func(bound *StandardEngine) error {
+	err := engine.atomically(ctx, project, sessionID, func(bound *StandardEngine) error {
 		var err error
 		out, err = fn(bound)
 		return err
@@ -81,8 +143,9 @@ func transactionResult[T any](
 	return out, err
 }
 
-// transactionStorage remembers failed storage operations, including best-effort
-// reads and writes whose errors the legacy implementation intentionally suppresses.
+// transactionStorage remembers failed operations on required state, including
+// best-effort reads and writes whose errors the legacy implementation
+// intentionally suppresses. Search is optional and is not remembered.
 type transactionStorage struct {
 	view    storageengine.Engine
 	err     error
@@ -132,15 +195,12 @@ func (storage *transactionStorage) List(
 	return entries, more, err
 }
 
-// Search preserves critical failures but does not latch optional retrieval budget exhaustion.
+// Search never aborts the transaction. It only supplies optional retrieval hints,
+// and its index or embedding provider can be unavailable while storage is healthy.
 func (storage *transactionStorage) Search(
 	ctx context.Context, project, query, prefix string, limit int,
 ) ([]storageengine.FileChunk, error) {
-	chunks, err := storage.view.Search(ctx, project, query, prefix, limit)
-	if !errors.Is(err, storageengine.ErrStorageBudgetExceeded) {
-		storage.remember(err)
-	}
-	return chunks, err
+	return storage.view.Search(ctx, project, query, prefix, limit)
 }
 
 // remember retains the first failed storage operation for transaction abort.
@@ -150,9 +210,46 @@ func (storage *transactionStorage) remember(err error) {
 	}
 }
 
-// optionalMetrics describes telemetry queued while required state is prepared.
-// It is never written by the required transaction and never replayed after an
-// ambiguous business result, so these counters intentionally can undercount.
+// optionalWriter is a transaction view that can stage a file, such as telemetry,
+// which commits with the transaction but cannot fail it.
+type optionalWriter interface {
+	WriteOptional(ctx context.Context, project, path, content string) error
+}
+
+// optionalStorage accesses optional files, such as telemetry, through a view.
+// Unlike transactionStorage, it does not turn a failed operation into a failed
+// transaction.
+type optionalStorage struct {
+	storageengine.Engine
+	writer optionalWriter
+}
+
+// Write stages one complete optional file.
+func (storage optionalStorage) Write(
+	ctx context.Context, project, path, content string, _ storageengine.WriteMode, _ int64,
+) error {
+	return errors.Wrap(storage.writer.WriteOptional(ctx, project, path, content), "stage optional file")
+}
+
+// optionalWrites returns an engine whose operations join the active transaction
+// but cannot fail it. ok is false without a transaction or view that supports it.
+func (engine *StandardEngine) optionalWrites() (optional *StandardEngine, ok bool) {
+	active, ok := engine.storage.(*transactionStorage)
+	if !ok {
+		return nil, false
+	}
+	writer, ok := active.view.(optionalWriter)
+	if !ok {
+		return nil, false
+	}
+	bound := *engine
+	bound.storage = optionalStorage{Engine: active.view, writer: writer}
+	return &bound, true
+}
+
+// optionalMetrics describes telemetry queued while required state is prepared,
+// for custom transaction views that cannot stage optional writes. It is never
+// replayed after an ambiguous result, so these counters can undercount.
 type optionalMetrics struct {
 	ensure bool
 	update []func(*MemoryMetrics)

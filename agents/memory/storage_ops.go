@@ -10,6 +10,7 @@ import (
 
 	"github.com/Laisky/errors/v2"
 
+	"github.com/Laisky/go-utils/v6/agents/files"
 	storageengine "github.com/Laisky/go-utils/v6/agents/memory/storage"
 )
 
@@ -219,14 +220,27 @@ func (engine *StandardEngine) writeTieredFacts(
 	return nil
 }
 
+// listEntries lists a directory. Ordinary storage, such as a wrapper around an MCP
+// adapter, can report a missing directory as an error, which means it is empty.
+func (engine *StandardEngine) listEntries(
+	ctx context.Context, project, root string, depth, limit int,
+) ([]storageengine.FileInfo, error) {
+	entries, _, err := engine.storage.List(ctx, project, root, depth, limit)
+	var toolErr *files.ToolError
+	if !engine.inTransaction() && errors.As(err, &toolErr) && toolErr.Code == files.ErrorCodeNotFound {
+		return nil, nil
+	}
+	return entries, errors.Wrap(err, "list entries")
+}
+
 // listFiles lists files under root, filters by suffix, and returns sorted file infos.
 func (engine *StandardEngine) listFiles(
 	ctx context.Context,
 	project, root, suffix string,
 ) ([]storageengine.FileInfo, error) {
-	entries, _, err := engine.storage.List(ctx, project, root, 16, 4096)
+	entries, err := engine.listEntries(ctx, project, root, 16, 4096)
 	if err != nil {
-		return nil, errors.Wrap(err, "list entries")
+		return nil, err
 	}
 
 	filtered := make([]storageengine.FileInfo, 0, len(entries))

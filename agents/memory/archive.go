@@ -84,10 +84,8 @@ func DecodeArchive(format ArchiveFormat, content string) ([]byte, error) {
 	return frame, nil
 }
 
-// writeVerifiedArchive persists frame and verifies byte-for-byte readback before
-// allowing the caller to remove its raw source. This proves the exact output of
-// compressZstd survived storage, including a real JSON/UTF-8 transport boundary.
-func (engine *StandardEngine) writeVerifiedArchive(
+// writeArchive persists frame in the configured format.
+func (engine *StandardEngine) writeArchive(
 	ctx context.Context, project, archivePath string, frame []byte,
 ) error {
 	body, err := encodeArchive(engine.conf.ArchiveFormat, frame)
@@ -97,6 +95,16 @@ func (engine *StandardEngine) writeVerifiedArchive(
 	if err = engine.storage.Write(ctx, project, archivePath, body, storageengine.WriteModeTruncate, 0); err != nil {
 		return errors.Wrap(err, "write archive")
 	}
+	return nil
+}
+
+// verifyArchive requires byte-for-byte readback of frame before the caller may
+// remove its raw source. This proves the exact output of compressZstd survived
+// storage, including a real JSON/UTF-8 transport boundary. It must not run in the
+// transaction that wrote the archive.
+func (engine *StandardEngine) verifyArchive(
+	ctx context.Context, project, archivePath string, frame []byte,
+) error {
 	stored, err := engine.storage.Read(ctx, project, archivePath, 0, -1)
 	if err != nil {
 		return errors.Wrap(err, "read archive for verification; raw shard retained")

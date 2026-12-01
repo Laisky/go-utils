@@ -1,5 +1,3 @@
-//go:build linux
-
 package memory
 
 import (
@@ -11,7 +9,6 @@ import (
 
 	backstorage "github.com/Laisky/go-utils/v6/agents/memory/storage"
 	"github.com/Laisky/go-utils/v6/agents/memory/storage/local"
-	"github.com/Laisky/go-utils/v6/agents/memory/storage/transactionlocal"
 )
 
 // TestBeforeTurnPreservesLargePrompt exercises the real local transaction backend.
@@ -47,8 +44,8 @@ func TestBeforeTurnPreservesLargePrompt(t *testing.T) {
 // its traversal limit without turning a valid request into a failed transaction.
 func TestBeforeTurnSearchBudgetIsOptional(t *testing.T) {
 	ctx := t.Context()
-	backend, err := transactionlocal.NewEngine(local.Config{
-		RootDir: privateTransactionRoot(t),
+	backend, err := local.NewEngine(local.Config{
+		RootDir: t.TempDir(),
 		Limits:  local.Limits{MaxSearchEntries: 1},
 	})
 	require.NoError(t, err)
