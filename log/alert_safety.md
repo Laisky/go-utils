@@ -36,6 +36,14 @@ retains the existing standard `net/http` client with the alert timeout.
 `WithAlertPushTimeout` still bounds every request through its context; a shorter
 client timeout also applies. Close cancels in-flight requests rather than flushing.
 
+Delivery reads at most 1 MiB of each response, after any decompression by the
+transport, and ignores the rest. This limit keeps a faulty or hostile endpoint
+from using up memory or delaying `Close`, and cannot be changed. Normal
+responses are much smaller. If the JSON reply does not end within the limit,
+the delivery is logged as failed, although the server may have accepted the
+alert. The limit is applied to a copy of the client for each delivery, so the
+supplied client and the requests it sends do not change.
+
 HTTP endpoints and redirects remain supported. Go 307/308 redirects can replay
 the GraphQL POST body, including its token and message, and custom headers can
 be forwarded to another origin. Choose destinations and redirect policy suitable

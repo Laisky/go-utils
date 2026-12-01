@@ -34,7 +34,8 @@ type RateLimiter interface {
 // See: https://github.com/Laisky/laisky-blog-graphql/tree/master/telegram
 type Alert struct {
 	*alertOption
-	cli        *graphql.Client
+	// client is the configured HTTP client, or the default one. It is never modified.
+	client     *http.Client
 	stopChan   chan struct{}
 	senderChan chan *alertMsg
 	pushAPI    string
@@ -106,6 +107,8 @@ func WithAlertHookLevel(level zapcore.Level) AlertOption {
 // WithAlertHTTPClient uses client as configured for alert delivery without mutating it.
 // A nil client retains the default client. Transport, redirects, cookies and TLS
 // remain caller-controlled; the per-request alert timeout and cancellation still apply.
+// Delivery reads at most 1 MiB of each response, after any decompression by the
+// transport, and ignores the rest.
 // Callers must not mutate the client concurrently with delivery.
 func WithAlertHTTPClient(client *http.Client) AlertOption {
 	return func(o *alertOption) error {
@@ -190,11 +193,10 @@ func NewAlert(ctx context.Context, pushAPI string,
 		ctx:         ctx, cancel: cancel, done: make(chan struct{}),
 	}
 
-	client := opt.httpClient
-	if client == nil {
-		client = &http.Client{Timeout: a.timeout}
+	a.client = opt.httpClient
+	if a.client == nil {
+		a.client = &http.Client{Timeout: a.timeout}
 	}
-	a.cli = graphql.NewClient(a.pushAPI, client)
 
 	go a.runSender(ctx)
 	return a, nil
@@ -307,7 +309,7 @@ func (a *Alert) runSender(ctx context.Context) {
 		vars["msg"] = graphql.String(payload.msg)
 
 		ctxReq, cancel := context.WithTimeout(ctx, a.timeout)
-		if err = a.cli.Mutate(ctxReq, query, vars); err != nil {
+		if err = a.graphqlClient().Mutate(ctxReq, query, vars); err != nil {
 			Shared.Debug("alert delivery failed", zap.String("endpoint", netdiag.Endpoint(a.pushAPI)))
 			cancel()
 			continue

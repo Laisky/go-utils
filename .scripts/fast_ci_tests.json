@@ -33,6 +33,11 @@
       "TestAlertCoverageCoreRejectedAdmission",
       "TestAlertCoverageDirectTextRejectsInvalid",
       "TestLogCallerRedirectPolicy",
+      "TestAlertResponseIsTruncated",
+      "TestAlertResponseLimitBoundary",
+      "TestAlertResponseLimitAfterDecompression",
+      "TestAlertResponseLimitKeepsCallerState",
+      "TestAlertResponseLimitKeepsTransportErrors",
       "TestAlertHTTPClientConfiguration",
       "TestAlertHTTPClientCancellation",
       "TestAlertNilHTTPClient"

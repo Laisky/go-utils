@@ -1,0 +1,203 @@
+package log
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/Laisky/errors/v2"
+	"github.com/stretchr/testify/require"
+)
+
+// alertTestResponseLimit is the documented limit. It is not derived from the
+// production constant, so that the tests detect a change.
+const alertTestResponseLimit = 1 << 20
+
+// repeatedByte is an endless reader of one byte.
+type repeatedByte byte
+
+// Read fills p.
+func (b repeatedByte) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = byte(b)
+	}
+	return len(p), nil
+}
+
+// countedBody records how much of a response is read and when it is closed.
+type countedBody struct {
+	io.Reader
+	read   atomic.Int64
+	closed chan struct{}
+}
+
+// Read counts the bytes it returns.
+func (b *countedBody) Read(p []byte) (int, error) {
+	n, err := b.Reader.Read(p)
+	b.read.Add(int64(n))
+	return n, err
+}
+
+// Close records that the response was released. A second call panics.
+func (b *countedBody) Close() error {
+	close(b.closed)
+	return nil
+}
+
+// TestAlertResponseIsTruncated reads at most the limit of an oversized response,
+// whatever its status, and then releases it.
+func TestAlertResponseIsTruncated(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusInternalServerError} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			content := io.LimitReader(repeatedByte('A'), 4*alertTestResponseLimit)
+			body := &countedBody{Reader: io.MultiReader(strings.NewReader(`{"data":"`), content), closed: make(chan struct{})}
+			client := &http.Client{Transport: &contractTransport{roundTrip: func(r *http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: status, Status: fmt.Sprint(status), Header: http.Header{}, Request: r, Body: body}, nil
+			}}}
+			alert, err := NewAlert(context.Background(), "http://fixture.invalid",
+				WithAlertHTTPClient(client), WithAlertType("kind"), WithAlertToken("token"))
+			require.NoError(t, err)
+			defer alert.Close()
+			require.NoError(t, alert.Send("message"))
+			select {
+			case <-body.closed:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the response was not released")
+			}
+			require.LessOrEqual(t, body.read.Load(), int64(alertTestResponseLimit))
+			alert.Close()
+			select {
+			case <-alert.Done():
+			case <-time.After(10 * time.Second):
+				t.Fatal("the worker did not stop")
+			}
+		})
+	}
+}
+
+// mutateOnce sends one alert synchronously with the client that the worker uses.
+func mutateOnce(alert *Alert) error {
+	return alert.graphqlClient().Mutate(context.Background(), new(alertMutation),
+		map[string]any{"type": "kind", "token": "token", "msg": "message"})
+}
+
+// newResponseAlert returns an idle alert that delivers to endpoint with client.
+func newResponseAlert(t *testing.T, endpoint string, client *http.Client) *Alert {
+	t.Helper()
+	alert, err := NewAlert(context.Background(), endpoint,
+		WithAlertHTTPClient(client), WithAlertType("kind"), WithAlertToken("token"))
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		alert.Close()
+		<-alert.Done()
+	})
+	return alert
+}
+
+// TestAlertResponseLimitBoundary accepts a reply that ends exactly at the limit and
+// rejects one that is a byte longer. Data behind a complete reply does not matter.
+func TestAlertResponseLimitBoundary(t *testing.T) {
+	const start, end = `{"data":{"TelegramMonitorAlert":{"name":"ok"}},"extensions":"`, `"}`
+	reply := func(size int) string { return start + strings.Repeat("x", size-len(start)-len(end)) + end }
+	for name, test := range map[string]struct {
+		body     string
+		accepted bool
+	}{
+		"ordinary":      {`{"data":{"TelegramMonitorAlert":{"name":"ok"}}}`, true},
+		"at the limit":  {reply(alertTestResponseLimit), true},
+		"one byte over": {reply(alertTestResponseLimit + 1), false},
+		"trailing data": {reply(1024) + strings.Repeat(" ", 2*alertTestResponseLimit), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, test.body) // The client may stop reading early.
+			}))
+			defer server.Close()
+			err := mutateOnce(newResponseAlert(t, server.URL, nil))
+			require.Equal(t, test.accepted, err == nil, "%v", err)
+		})
+	}
+}
+
+// TestAlertResponseLimitAfterDecompression also bounds a small compressed response
+// that the standard transport expands to a large one.
+func TestAlertResponseLimitAfterDecompression(t *testing.T) {
+	var compressed bytes.Buffer
+	writer := gzip.NewWriter(&compressed)
+	_, err := io.Copy(writer, io.LimitReader(repeatedByte('A'), 8*alertTestResponseLimit))
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+	require.Less(t, compressed.Len(), alertTestResponseLimit/16)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "gzip", r.Header.Get("Accept-Encoding"))
+		w.Header().Set("Content-Encoding", "gzip")
+		w.WriteHeader(http.StatusBadGateway)
+		_, err := w.Write(compressed.Bytes())
+		require.NoError(t, err)
+	}))
+	defer server.Close()
+	// For this status, the error contains every byte that was read.
+	err = mutateOnce(newResponseAlert(t, server.URL, nil))
+	require.ErrorContains(t, err, "502")
+	require.Equal(t, alertTestResponseLimit, strings.Count(err.Error(), "A"))
+}
+
+// TestAlertResponseLimitKeepsCallerState uses the caller's settings as they are at
+// each delivery, and modifies neither its client nor its transport's response.
+func TestAlertResponseLimitKeepsCallerState(t *testing.T) {
+	const reply = `{"data":{"TelegramMonitorAlert":{"name":"ok"}}}`
+	var used []string
+	newTransport := func(name string) (*contractTransport, *http.Response) {
+		shared := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}}
+		return &contractTransport{roundTrip: func(r *http.Request) (*http.Response, error) {
+			used = append(used, name+" "+r.Header.Get("Cookie"))
+			shared.Body, shared.Request = io.NopCloser(strings.NewReader(reply)), r
+			return shared, nil
+		}}, shared
+	}
+	first, response := newTransport("first")
+	second, _ := newTransport("second")
+	jar, err := cookiejar.New(nil)
+	require.NoError(t, err)
+	endpoint, err := url.Parse("http://fixture.invalid")
+	require.NoError(t, err)
+	client := &http.Client{Transport: first, Timeout: time.Minute}
+	alert := newResponseAlert(t, endpoint.String(), client)
+
+	require.NoError(t, mutateOnce(alert))
+	require.IsType(t, io.NopCloser(strings.NewReader("")), response.Body, "the transport's response must not change")
+	jar.SetCookies(endpoint, []*http.Cookie{{Name: "session", Value: "new"}})
+	client.Transport, client.Jar = second, jar
+	require.NoError(t, mutateOnce(alert))
+	require.Equal(t, []string{"first ", "second session=new"}, used)
+	require.Equal(t, &http.Client{Transport: second, Jar: jar, Timeout: time.Minute}, client)
+}
+
+// TestAlertResponseLimitKeepsTransportErrors returns transport errors unchanged.
+// net/http needs their concrete type, for example to explain a TLS mismatch.
+func TestAlertResponseLimitKeepsTransportErrors(t *testing.T) {
+	failure := errors.New("injected transport failure")
+	for _, expected := range []error{failure, nil} {
+		transport := &contractTransport{roundTrip: func(*http.Request) (*http.Response, error) { return nil, expected }}
+		request := httptest.NewRequest(http.MethodPost, "http://fixture.invalid", nil)
+		resp, err := truncatingTransport{base: transport}.RoundTrip(request) //nolint:bodyclose // there is no response
+		require.Nil(t, resp)
+		require.Equal(t, expected, err)
+	}
+
+	server := httptest.NewServer(http.NotFoundHandler())
+	defer server.Close()
+	endpoint := strings.Replace(server.URL, "http://", "https://", 1)
+	require.ErrorContains(t, mutateOnce(newResponseAlert(t, endpoint, nil)),
+		"server gave HTTP response to HTTPS client")
+}

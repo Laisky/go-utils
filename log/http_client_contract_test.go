@@ -61,7 +61,7 @@ func TestLogCallerRedirectPolicy(t *testing.T) {
 				alert, err := NewAlert(context.Background(), origin.URL, WithAlertHTTPClient(client), WithAlertType("kind"), WithAlertToken("synthetic-token"))
 				require.NoError(t, err)
 				// Synchronous GraphQL call uses the same configured client as the worker.
-				err = alert.cli.Mutate(context.Background(), new(alertMutation), map[string]any{"type": "kind", "token": "synthetic-token", "msg": "payload"})
+				err = alert.graphqlClient().Mutate(context.Background(), new(alertMutation), map[string]any{"type": "kind", "token": "synthetic-token", "msg": "payload"})
 				alert.Close()
 				<-alert.Done()
 				if reject {
