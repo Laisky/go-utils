@@ -326,22 +326,31 @@ func TestMCPWriteKeepsUnknownOutcome(t *testing.T) {
 			require.NoError(t, storage.Write(context.Background(), "demo", "/a", "old", files.WriteModeTruncate, 0))
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			lost := false
+			lost, later := false, false
 			server.Fault = func(_ context.Context, call fileiotest.Call) error {
 				switch {
 				case call.Applied && call.Tool == "file_write" && !lost:
 					lost = true
 					return errors.New("injected connection loss")
 				case call.Applied && call.Tool == "file_stat" && lost && reason == "canceled":
+					later = true
 					cancel() // The next attempt is never sent.
 				case !call.Applied && call.Tool == "file_write" && lost:
+					later = true
 					return &files.ToolError{Code: files.ErrorCodeQuotaExceeded, Message: "quota exceeded"}
 				}
 				return nil
 			}
 			err := storage.Write(ctx, "demo", "/a", "new", files.WriteModeTruncate, 0)
-			require.Error(t, err)
+			require.True(t, lost && later, "both failures must happen")
 			require.ErrorIs(t, err, files.ErrOutcomeUnknown)
+			if reason == "canceled" {
+				require.ErrorIs(t, err, context.Canceled)
+			} else {
+				var toolErr *files.ToolError
+				require.ErrorAs(t, err, &toolErr)
+				require.Equal(t, files.ErrorCodeQuotaExceeded, toolErr.Code)
+			}
 			require.Equal(t, map[string]string{"/a": "new"}, server.Snapshot("demo", "/"))
 		})
 	}

@@ -19,8 +19,10 @@ var ErrTransactionsUnsupported = errors.New("storage does not support transactio
 //
 // A backend that finds that it cannot provide transactions must return
 // ErrTransactionsUnsupported before calling fn. Memory engines then use its
-// ordinary operations and log a warning. They never do so after fn was called. It
-// must not return this error while a committed transaction is pending. A view may
+// ordinary operations and log a warning. They never do so after fn was called. If
+// it can return this error while a committed transaction is pending, ordinary
+// operations must not be undone when that transaction is recovered later. Local
+// storage then discards it, because no call has reported it as finished. A view may
 // also implement WriteOptional(ctx, project, path, content) error to stage telemetry
 // that commits with the transaction but cannot fail it.
 //

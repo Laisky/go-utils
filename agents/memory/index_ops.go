@@ -95,6 +95,9 @@ func (engine *StandardEngine) rebuildActiveFactsIndex(
 		}
 		return index, nil
 	}
+	if engine.inTransaction() {
+		return index, nil // A failed write here would abort the transaction.
+	}
 	if err = engine.writeActiveFactsIndex(ctx, project, sessionID, index); err != nil {
 		return ActiveFactsIndex{}, errors.Wrap(err, "write rebuilt active facts index")
 	}

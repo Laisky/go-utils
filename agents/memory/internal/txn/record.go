@@ -220,7 +220,9 @@ func Decode(frame []byte, project string) (Record, error) {
 	if wire.Format != recordFormat || wire.Version != recordVersion {
 		return Record{}, errors.Errorf("unsupported journal format %q version %d", wire.Format, wire.Version)
 	}
-	if wire.ID == "" || wire.Project != project {
+	// Two spellings of a project share one journal on a case-insensitive
+	// filesystem. Elsewhere, they have separate ones.
+	if wire.ID == "" || !strings.EqualFold(wire.Project, project) {
 		return Record{}, errors.New("journal record belongs to another project")
 	}
 	if err = ValidateSession(wire.Session); err != nil {

@@ -184,7 +184,7 @@ func TestInterruptedJSONIsRewritten(t *testing.T) {
 		"": `{"v":2,"new":true}`, `{"v":3}`: `{"v":3}`,
 	} {
 		ctx, root := t.Context(), t.TempDir()
-		require.NoError(t, openTest(t, root).Write(ctx, txnProject, txnRoot+"state", `{"v":1}`, memorystorage.WriteModeTruncate, 0))
+		require.NoError(t, openTest(t, root).Write(ctx, txnProject, txnRoot+"state.json", `{"v":1}`, memorystorage.WriteModeTruncate, 0))
 		failing := fault.With(ctx, func(step, _ string) error {
 			if step == "apply" {
 				return errInjected
@@ -192,15 +192,15 @@ func TestInterruptedJSONIsRewritten(t *testing.T) {
 			return nil
 		})
 		require.Error(t, openTest(t, root).Transaction(failing, txnProject, txnSession, func(view memorystorage.Engine) error {
-			if err := view.Write(ctx, txnProject, txnRoot+"state", `{"v":2,"new":true}`, memorystorage.WriteModeTruncate, 0); err != nil {
+			if err := view.Write(ctx, txnProject, txnRoot+"state.json", `{"v":2,"new":true}`, memorystorage.WriteModeTruncate, 0); err != nil {
 				return err
 			}
 			return view.Write(ctx, txnProject, txnRoot+"log", "{\"id\":1}\n", memorystorage.WriteModeAppend, 0)
 		}))
 		session := filepath.Join(root, txnProject, "memory", "s")
-		require.NoError(t, os.WriteFile(filepath.Join(session, "state"), []byte(content), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(session, "state.json"), []byte(content), 0o600))
 		require.NoError(t, recoverSession(ctx, t, root))
-		body, err := os.ReadFile(filepath.Join(session, "state"))
+		body, err := os.ReadFile(filepath.Join(session, "state.json"))
 		require.NoError(t, err)
 		require.Equal(t, want, string(body), "%q", content)
 	}
@@ -270,4 +270,80 @@ func TestReplacedDirectoryDoesNotBlockSession(t *testing.T) {
 		require.NoError(t, recoverSession(t.Context(), t, root))
 		requireNoControlFiles(t, root)
 	}
+}
+
+// TestOnlyDocumentsCanBeDamaged keeps newer text in a file that is not a JSON
+// document, although the interrupted commit's content happens to be valid JSON.
+func TestOnlyDocumentsCanBeDamaged(t *testing.T) {
+	ctx, root := t.Context(), t.TempDir()
+	for _, name := range []string{"notes.md", "lines.ndjson", "plain"} {
+		require.NoError(t, openTest(t, root).Write(ctx, txnProject, txnRoot+name, "0", memorystorage.WriteModeTruncate, 0))
+		failing := fault.With(ctx, func(step, _ string) error {
+			if step == "apply" {
+				return errInjected
+			}
+			return nil
+		})
+		require.ErrorIs(t, openTest(t, root).Transaction(failing, txnProject, txnSession, func(view memorystorage.Engine) error {
+			return view.Write(ctx, txnProject, txnRoot+name, "1", memorystorage.WriteModeTruncate, 0)
+		}), errInjected)
+		file := filepath.Join(root, txnProject, "memory", "s", name)
+		require.NoError(t, os.WriteFile(file, []byte("newer"), 0o600))
+		require.NoError(t, recoverSession(ctx, t, root))
+		body, err := os.ReadFile(file)
+		require.NoError(t, err)
+		require.Equal(t, "newer", string(body), name)
+	}
+}
+
+// TestOversizedJournalIsSetAside does not let a journal that is too large to read
+// block its session.
+func TestOversizedJournalIsSetAside(t *testing.T) {
+	root := seedRoot(t)
+	directory := filepath.Join(root, controlRoot, txnProject)
+	journal := filepath.Join(directory, sessionKey(txnSession)+journalSuffix)
+	require.NoError(t, os.WriteFile(journal, nil, 0o600))
+	require.NoError(t, os.Truncate(journal, maxJournalBytes+1)) // The file is sparse.
+	require.NoError(t, changeAll(t.Context(), openTest(t, root), "one"))
+	require.Equal(t, stateAfter(), tree(t, filepath.Join(root, txnProject)))
+	kept, err := filepath.Glob(filepath.Join(directory, sessionKey(txnSession)+damagedSuffix+"*"))
+	require.NoError(t, err)
+	require.Len(t, kept, 1)
+	info, err := os.Stat(kept[0])
+	require.NoError(t, err)
+	require.Equal(t, int64(maxJournalBytes+1), info.Size())
+}
+
+// TestProjectCaseDoesNotLoseCommit finishes a commit that was made with another
+// spelling of the project. On a case-insensitive filesystem, both spellings share
+// one directory and its journals. Here, the journal is moved there instead.
+func TestProjectCaseDoesNotLoseCommit(t *testing.T) {
+	root := seedRoot(t)
+	interruptAt(t, root, "apply", 1)
+	for _, directory := range []string{root, filepath.Join(root, controlRoot)} {
+		require.NoError(t, os.Rename(filepath.Join(directory, txnProject), filepath.Join(directory, strings.ToUpper(txnProject))))
+	}
+	require.NoError(t, openTest(t, root).Transaction(t.Context(), strings.ToUpper(txnProject), txnSession,
+		func(memorystorage.Engine) error { return nil }))
+	require.Equal(t, stateAfter(), tree(t, filepath.Join(root, strings.ToUpper(txnProject))))
+	requireNoControlFiles(t, root)
+}
+
+// TestUncheckedSessionAbortsCommit changes nothing if the session's directory
+// cannot be checked. Treating it as missing would record a new session, and
+// recovery could then restore one that an old instance has deleted.
+func TestUncheckedSessionAbortsCommit(t *testing.T) {
+	root := seedRoot(t)
+	ctx := fault.With(t.Context(), func(step, _ string) error {
+		if step == "inspect" {
+			return errInjected
+		}
+		return nil
+	})
+	err := changeAll(ctx, openTest(t, root), "one")
+	require.ErrorIs(t, err, errInjected)
+	_, published := memorystorage.PublishedCommit(err)
+	require.False(t, published)
+	require.Equal(t, stateBefore(), tree(t, filepath.Join(root, txnProject)))
+	requireNoControlFiles(t, root)
 }

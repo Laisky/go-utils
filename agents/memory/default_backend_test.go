@@ -50,10 +50,11 @@ func TestDefaultLocalFaultAtEveryStep(t *testing.T) {
 			require.Greater(t, at, 20, "the faults must cover the whole turn")
 			return
 		}
-		// A failed telemetry write is ignored. A journal that could not be published
-		// is written again without telemetry, so one such failure is recovered.
+		// A failed telemetry write is ignored. A commit that could not start or be
+		// published is tried again without telemetry, so one such failure is recovered.
 		recovered := strings.HasSuffix(fired, metaMetricsPath(recoverySession)) ||
-			strings.HasSuffix(fired, ".journal.tmp") || strings.HasPrefix(fired, "publish ")
+			strings.HasSuffix(fired, ".journal.tmp") || strings.HasPrefix(fired, "publish ") ||
+			strings.HasPrefix(fired, "inspect ")
 		require.Equalf(t, recovered, err == nil, "fault at %s: %v", fired, err)
 		if _, published := storageengine.PublishedCommit(err); published || recovered {
 			requireRecoveredState(t, newDefaultLocal(t, root), "one", "two")

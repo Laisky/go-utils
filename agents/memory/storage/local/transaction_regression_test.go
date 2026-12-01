@@ -215,7 +215,7 @@ func TestOptionalChangesNeverFail(t *testing.T) {
 		require.True(t, failed)
 		state := tree(t, filepath.Join(root, txnProject))
 		require.NotContains(t, state, "memory/s/metrics")
-		require.Equal(t, required, state["memory/s/latest"] == "kept")
+		require.Equal(t, map[bool]string{true: "kept", false: "zero"}[required], state["memory/s/latest"])
 		requireNoControlFiles(t, root)
 	}
 }

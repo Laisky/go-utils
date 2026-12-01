@@ -510,7 +510,7 @@ func TestPrunedOutcomeStaysUnknown(t *testing.T) {
 		moved.Commits += commits
 		_, err = engine.writeControl(ctx, held.session, &moved, held.version)
 		require.NoError(t, err)
-		_, _, err = engine.resolve(ctx, held, "missing", files.ErrOutcomeUnknown)
+		_, _, _, err = engine.resolve(ctx, held, "missing", files.ErrOutcomeUnknown)
 		if commits <= completedWindow {
 			require.ErrorIs(t, err, ErrLeaseLost, "the window proves that nothing was committed")
 			require.NotErrorIs(t, err, files.ErrOutcomeUnknown)

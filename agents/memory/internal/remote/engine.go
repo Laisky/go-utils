@@ -401,7 +401,7 @@ func (engine *Engine) commit(
 	defer cancel()
 	if err != nil {
 		var finished bool
-		if version, finished, err = engine.resolve(ctx, held, id, err); err != nil || finished {
+		if next, version, finished, err = engine.resolve(ctx, held, id, err); err != nil || finished {
 			return true, err
 		}
 	}
@@ -409,13 +409,15 @@ func (engine *Engine) commit(
 		engine.finish(ctx, held.session, next, version), storage.CommitOutcomeDurable)
 }
 
-// resolve determines the result of an unsuccessful commit request. It returns the
-// committed control version, or finished when another client has completed the
-// transaction. An error other than files.ErrOutcomeUnknown proves an abort: the
-// lease's version is gone, so even a delayed request can no longer succeed.
+// resolve determines the result of an unsuccessful commit request. It returns
+// the committed state and its version, or finished when another client has
+// completed the transaction. The state can differ from the request, because
+// another client may have recorded the new position of an append. An error
+// other than files.ErrOutcomeUnknown proves an abort: the lease's version is
+// gone, so even a delayed request can no longer succeed.
 func (engine *Engine) resolve(
 	ctx context.Context, held *lease, id string, cause error,
-) (version string, finished bool, err error) {
+) (committed control, version string, finished bool, err error) {
 	lastErr := cause
 	for attempt := range resolveAttempts {
 		if attempt > 0 && !pause(ctx, time.Duration(attempt)*minPoll) {
@@ -427,25 +429,26 @@ func (engine *Engine) resolve(
 			lastErr = readErr
 			continue
 		case current.State == stateCommitted && current.ID == id:
-			return live, false, nil
+			return current, live, false, nil
 		case slices.Contains(current.Completed, id):
-			return "", true, nil
+			return control{}, "", true, nil
 		case live != held.version:
 			if current.Commits-held.control.Commits > completedWindow {
-				return "", false, errors.Join(errors.WithStack(files.ErrOutcomeUnknown), cause)
+				return control{}, "", false, errors.Join(errors.WithStack(files.ErrOutcomeUnknown), cause)
 			}
 			// The session moved on without this transaction, and its request can no
 			// longer succeed, so the cause's own unknown result is resolved.
-			return "", false, errors.Wrap(ErrLeaseLost, "memory transaction was not committed: "+cause.Error())
+			return control{}, "", false, errors.Wrap(
+				ErrLeaseLost, "memory transaction was not committed: "+cause.Error())
 		}
 		// The request has not been applied, but might still be in flight. Moving
 		// the control version makes it fail.
 		next := held.control.next(stateIdle)
 		if _, lastErr = engine.writeControl(ctx, held.session, &next, held.version); lastErr == nil {
-			return "", false, errors.New("memory transaction was not committed: " + cause.Error())
+			return control{}, "", false, errors.New("memory transaction was not committed: " + cause.Error())
 		}
 	}
-	return "", false, errors.Join(errors.WithStack(files.ErrOutcomeUnknown), cause, lastErr)
+	return control{}, "", false, errors.Join(errors.WithStack(files.ErrOutcomeUnknown), cause, lastErr)
 }
 
 // unchangedFor reports whether this process has seen version, without any change,

@@ -262,8 +262,8 @@ other instances do not have to be stopped.
 
 While old and new instances run at the same time:
 
-- **No saved records are lost.** Both add records to the logs without
-  overwriting each other.
+- **Both keep each other's log records.** They add records without overwriting
+  each other. The only exception is a write during recovery, described below.
 - **Old instances keep their own risks.** They use no locks. If one saves a turn
   in a session while another instance, old or new, does the same, an update to the
   fact index, the list of processed turns or the counters can be lost, as before.
@@ -277,7 +277,7 @@ While old and new instances run at the same time:
   and can restore files: the interrupted commit was the first in its session, or
   it only added files and the deleted session was created again. If an old
   instance writes a file between this check and recovery's own write, one of the
-  two changes can be lost, as between two old instances.
+  two changes can be lost, including a saved log record.
 - **Damaged state is repaired.** Two old instances that write
   `meta/state.json` at the same time can damage it, and every later turn then
   fails in the old version. An old instance that stops while writing it can leave

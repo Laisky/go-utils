@@ -88,6 +88,7 @@
       "TestRecallWithoutRemoteWriteAccess",
       "TestRecallWhileLocalCommitIsPending",
       "TestDamagedSessionFilesAreRepaired",
+      "TestRebuiltIndexIsOptionalWithoutOptionalWrites",
       "TestInterruptedRecallKeepsNewerIndex",
       "TestInterruptedWorkKeepsSessionDeleted",
       "TestInterruptedFirstRecallRestoresNothing",
@@ -133,6 +134,7 @@
   {
     "package": "./agents/memory/internal/remote",
     "tests": [
+      "TestLostCommitUsesCurrentJournal",
       "TestStaleOwnerIsFenced",
       "TestActiveOwnerRenewsLease",
       "TestDelayedCommitCannotLandAfterAbort",
@@ -171,6 +173,10 @@
       "TestEqualAppendsAreAllKept",
       "TestInterruptedJSONIsRewritten",
       "TestLinkedFilesAreNotOutdated",
+      "TestOnlyDocumentsCanBeDamaged",
+      "TestUncheckedSessionAbortsCommit",
+      "TestOversizedJournalIsSetAside",
+      "TestProjectCaseDoesNotLoseCommit",
       "TestReplacedDirectoryDoesNotBlockSession",
       "TestFileDirectoryConflictIsRejected",
       "TestProjectWideReadsFinishPendingCommits",

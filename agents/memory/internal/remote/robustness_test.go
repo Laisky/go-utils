@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Laisky/errors/v2"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Laisky/go-utils/v6/agents/files"
@@ -201,6 +202,63 @@ func TestMovedAppendSurvivesClientDeath(t *testing.T) {
 	require.Equal(t, "zero\nforeign\none\n", server.Snapshot(testProject, testRoot)[testRoot+"log"])
 	require.Equal(t, "zero\none\n", server.Snapshot(testProject, testRoot)[testRoot+"copy"])
 	require.Equal(t, stateIdle, controlState(t, server).State)
+}
+
+// TestLostCommitUsesCurrentJournal loses the response to a commit. Before its
+// owner checks the result, another client moves the append behind foreign text,
+// applies it there and stops. The owner must continue with the updated journal and
+// report success. If it stops as well, a later client must finish the commit.
+func TestLostCommitUsesCurrentJournal(t *testing.T) {
+	for _, ownerStops := range []bool{false, true} {
+		t.Run(fmt.Sprintf("owner_stops_%t", ownerStops), func(t *testing.T) {
+			server, committed := seedServer(t), false
+			foreign := newClient(t, server, patientOptions, nil)
+			var dead atomic.Bool
+			stopped := func(string) error {
+				if dead.Load() {
+					return errClientDied
+				}
+				return nil
+			}
+			helper := newClient(t, server, patientOptions, stopped)
+			server.Fault = func(ctx context.Context, call fileiotest.Call) error {
+				switch {
+				case !committed && call.Applied && strings.Contains(call.Content, `"state":"committed"`):
+					committed = true
+					if err := foreign.Write(ctx, testProject, testRoot+"log", "foreign\n", storage.WriteModeAppend, 0); err != nil {
+						return err
+					}
+					if err := helper.Transaction(ctx, testProject, testSession, func(storage.Engine) error { return nil }); err == nil {
+						return errors.New("the helper must stop before it finishes")
+					}
+					return fileiotest.LostAcknowledgement()
+				case committed && !dead.Load() && call.Applied && call.Path == testRoot+"log" && call.Content == "one\n":
+					dead.Store(true)
+					return errClientDied
+				}
+				return nil
+			}
+			var gate func(string) error
+			if ownerStops {
+				gate = stopped
+			}
+			err := transfer(t.Context(), newClient(t, server, patientOptions, gate), "one")
+			require.True(t, dead.Load())
+			if ownerStops {
+				require.ErrorIs(t, err, files.ErrOutcomeUnknown)
+				require.Equal(t, stateCommitted, controlState(t, server).State)
+				require.NoError(t, transfer(t.Context(), newClient(t, server, patientOptions, nil), "one"))
+			} else {
+				require.NoError(t, err, "the commit succeeded")
+			}
+			state := server.Snapshot(testProject, testRoot)
+			require.Equal(t, "zero\nforeign\none\n", state[testRoot+"log"])
+			require.Equal(t, "zero\none\n", state[testRoot+"copy"])
+			require.Equal(t, "zero\none\n", state[testRoot+"marks"])
+			require.Equal(t, "one", state[testRoot+"latest"])
+			require.Equal(t, stateIdle, controlState(t, server).State)
+		})
+	}
 }
 
 // TestCompetingClientsMoveAppendOnce has several clients finish a transaction

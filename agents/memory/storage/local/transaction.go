@@ -26,6 +26,9 @@ const maxJournalBytes = 3 * txn.MaxBytes
 // starts with the zstd magic number, so it cannot start with the marker.
 const retiredMarker = "RETIRED\n"
 
+// errJournalTooLarge marks a journal that this version cannot have written.
+var errJournalTooLarge = errors.New("pending memory transaction is too large")
+
 // damagedSuffix is followed by a random ID.
 const damagedSuffix = ".damaged-"
 
@@ -111,7 +114,13 @@ func (engine *Engine) commit(
 		return errors.Wrap(err, "identify memory transaction")
 	}
 	prepared := &preparation{root: root, engine: engine, base: relative(txn.SessionRoot(session))}
-	_, statErr := root.Stat(prepared.base)
+	statErr := fault.Check(ctx, "inspect", prepared.base)
+	if statErr == nil {
+		_, statErr = root.Stat(prepared.base)
+	}
+	if statErr != nil && !errors.Is(statErr, fs.ErrNotExist) {
+		return errors.Wrap(statErr, "check memory session")
+	}
 	if changes, err = prepared.run(changes); err != nil {
 		return errors.Join(errors.Wrap(err, "prepare memory transaction"), prepared.undo())
 	}
@@ -165,7 +174,7 @@ func (engine *Engine) recoverScope(ctx context.Context, held *scope) error {
 // journal is removed.
 func (engine *Engine) recover(ctx context.Context, held *scope, journal string) error {
 	frame, err := engine.readJournal(journal)
-	if err != nil || frame == nil {
+	if err != nil && !errors.Is(err, errJournalTooLarge) || err == nil && frame == nil {
 		return err
 	}
 	if held.readOnly != nil {
@@ -175,14 +184,17 @@ func (engine *Engine) recover(ctx context.Context, held *scope, journal string) 
 		// The journal was applied, but marking or removing it may not be durable.
 		return errors.Wrap(engine.retire(ctx, journal), "confirm retired memory transaction")
 	}
-	record, err := txn.Decode(frame, held.project)
+	var record txn.Record
+	if err == nil {
+		record, err = txn.Decode(frame, held.project)
+	}
 	if err == nil && path.Base(journal) != sessionKey(record.Session)+journalSuffix {
 		err = errors.New("pending memory transaction belongs to another session")
 	}
 	if err != nil {
 		return engine.setAside(ctx, held, journal, err)
 	}
-	changes, outdated, err := engine.checkPending(record)
+	changes, outdated, err := engine.checkPending(held.project, record)
 	if err != nil {
 		return errors.Wrap(err, "check pending memory transaction")
 	}
@@ -231,14 +243,15 @@ func (engine *Engine) readJournal(journal string) ([]byte, error) {
 		return nil, errors.Wrap(err, "open pending memory transaction")
 	}
 	defer func() { _ = file.Close() }()
-	frame, err := io.ReadAll(io.LimitReader(file, maxJournalBytes+1))
+	info, err := file.Stat()
 	if err != nil {
-		return nil, errors.Wrap(err, "read pending memory transaction")
+		return nil, errors.Wrap(err, "stat pending memory transaction")
 	}
-	if len(frame) > maxJournalBytes {
-		return nil, errors.New("pending memory transaction is too large")
+	if info.Size() > maxJournalBytes {
+		return nil, errors.WithStack(errJournalTooLarge)
 	}
-	return frame, nil
+	frame, err := io.ReadAll(io.LimitReader(file, maxJournalBytes))
+	return frame, errors.Wrap(err, "read pending memory transaction")
 }
 
 // publish durably replaces a scope's journal. Renaming the synced temporary file

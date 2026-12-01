@@ -28,8 +28,10 @@ func contentSum(file io.Reader) (string, error) {
 // version during an upgrade. Applying the transaction could then overwrite newer
 // data or restore deleted data. An optional change, such as a rebuilt index, only
 // saves work. It is left out if its file has changed or does not exist.
-func (engine *Engine) checkPending(record txn.Record) (changes []txn.Change, outdated bool, err error) {
-	root, err := engine.openProjectRoot(record.Project, false)
+func (engine *Engine) checkPending(
+	project string, record txn.Record,
+) (changes []txn.Change, outdated bool, err error) {
+	root, err := engine.openProjectRoot(project, false)
 	if errors.Is(err, errProjectRootNotFound) || err == nil && root == nil {
 		return nil, true, nil // The whole project was deleted.
 	}
@@ -97,9 +99,9 @@ func isExpected(root *os.Root, change txn.Change) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	// No version stores a JSON document that is not valid, so it is damaged. A file
-	// of JSON lines is only a valid document while it has one line.
-	damaged := !strings.HasSuffix(change.Path, ".jsonl") &&
+	// No version stores a JSON document that is not valid, so it is damaged. Other
+	// files can contain valid JSON by chance, such as one JSON line or a number.
+	damaged := strings.HasSuffix(change.Path, ".json") &&
 		json.Valid([]byte(change.Data)) && !json.Valid([]byte(body))
 	return damaged || isWritten(body, change.Data), nil
 }

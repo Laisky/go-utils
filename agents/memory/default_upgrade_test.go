@@ -13,6 +13,8 @@ import (
 	"github.com/Laisky/go-utils/v6/agents/files"
 	"github.com/Laisky/go-utils/v6/agents/internal/fileiotest"
 	"github.com/Laisky/go-utils/v6/agents/memory/internal/fault"
+	storageengine "github.com/Laisky/go-utils/v6/agents/memory/storage"
+	"github.com/Laisky/go-utils/v6/agents/memory/storage/local"
 )
 
 // recallText returns the number of recalled facts for a turn about topic.
@@ -116,6 +118,53 @@ func TestRecallWhileLocalCommitIsPending(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"one", "two", "three"}, meta.ProcessedTurnIDs)
 	require.Equal(t, 1, strings.Count(string(after), "three-in-0"))
+}
+
+// plainBackend is custom transactional storage. Its view has no optional writes,
+// and cannot write the index.
+type plainBackend struct{ *local.Engine }
+
+// TransactionOwner opts in to the wrapper's own transactions.
+func (b plainBackend) TransactionOwner() storageengine.Engine { return b }
+
+// Transaction passes a plain view to fn.
+func (b plainBackend) Transaction(
+	ctx context.Context, project, sessionID string, fn func(storageengine.Engine) error,
+) error {
+	return b.Engine.Transaction(ctx, project, sessionID, func(view storageengine.Engine) error {
+		return fn(plainView{view})
+	})
+}
+
+// plainView hides everything but the ordinary operations.
+type plainView struct{ storageengine.Engine }
+
+// Write refuses to write the index.
+func (v plainView) Write(
+	ctx context.Context, project, target, content string, mode storageengine.WriteMode, offset int64,
+) error {
+	if target == activeFactsIndexPath(recoverySession) {
+		return errBackendFault
+	}
+	return v.Engine.Write(ctx, project, target, content, mode, offset)
+}
+
+// TestRebuiltIndexIsOptionalWithoutOptionalWrites recalls facts although custom
+// transactional storage cannot store the rebuilt index. Saving a turn still needs
+// to store it.
+func TestRebuiltIndexIsOptionalWithoutOptionalWrites(t *testing.T) {
+	ctx, root := t.Context(), t.TempDir()
+	seed, err := NewEngine(newDefaultLocal(t, root), recoveryConfig())
+	require.NoError(t, err)
+	require.NoError(t, seed.AfterTurn(ctx, recoveryInput("one")))
+	require.NoError(t, os.Remove(filepath.Join(root, recoveryProject, filepath.FromSlash(activeFactsIndexPath(recoverySession)))))
+	backend, err := local.NewEngine(local.Config{RootDir: root})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, backend.Close()) })
+	engine, err := NewEngine(plainBackend{backend}, recoveryConfig())
+	require.NoError(t, err)
+	require.Equal(t, 1, recallText(ctx, t, engine, "one"))
+	require.ErrorIs(t, engine.AfterTurn(ctx, recoveryInput("two")), errBackendFault)
 }
 
 // TestDamagedSessionFilesAreRepaired continues sessions whose state documents were
