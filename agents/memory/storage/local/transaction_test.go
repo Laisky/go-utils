@@ -195,6 +195,7 @@ func TestTransactionCrashAtEveryStep(t *testing.T) {
 		return
 	}
 	steps := protocolSteps(t)
+	commitPoint := slices.IndexFunc(steps, func(step string) bool { return strings.HasPrefix(step, "published ") })
 	committed := 0
 	for at, name := range steps {
 		t.Run(fmt.Sprintf("%02d %s", at, name), func(t *testing.T) {
@@ -211,6 +212,7 @@ func TestTransactionCrashAtEveryStep(t *testing.T) {
 			latest, err := reader.Read(t.Context(), txnProject, txnRoot+"latest", 0, -1)
 			require.NoError(t, err)
 			state := tree(t, filepath.Join(root, txnProject))
+			require.Equal(t, at >= commitPoint, latest == "one", "a published transaction must survive")
 			if latest == "one" {
 				require.Equal(t, stateAfter(), state)
 				return
@@ -259,9 +261,16 @@ func TestRecoveryIsRepeatable(t *testing.T) {
 		return nil
 	})
 	require.Error(t, changeAll(ctx, openTest(t, root), "one"))
+	replays := 0
 	for at := 0; ; at++ {
 		recovery = nil
-		if err := interrupted(at); err == nil {
+		err := interrupted(at)
+		if first := slices.Index(recovery, "apply"); first >= 0 {
+			replays++
+			published := slices.Index(recovery, "published")
+			require.True(t, published >= 0 && published < first, "the journal must be written again before any data")
+		}
+		if err == nil {
 			break
 		} else {
 			require.ErrorIs(t, err, errInjected)
@@ -269,8 +278,8 @@ func TestRecoveryIsRepeatable(t *testing.T) {
 			require.False(t, published, "the failed read itself published nothing")
 		}
 	}
-	require.Less(t, slices.Index(recovery, "published"), slices.Index(recovery, "apply"),
-		"the journal must be written again before any data")
+	require.Greater(t, replays, 4, "recovery must be interrupted during and after the replay")
+	require.NotContains(t, recovery, "apply", "a journal marked as retired is not replayed")
 	require.Equal(t, stateAfter(), tree(t, filepath.Join(root, txnProject)))
 	requireNoControlFiles(t, root)
 	recovery = nil

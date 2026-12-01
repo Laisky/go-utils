@@ -50,9 +50,12 @@ func TestDefaultLocalFaultAtEveryStep(t *testing.T) {
 			require.Greater(t, at, 20, "the faults must cover the whole turn")
 			return
 		}
-		telemetry := strings.HasSuffix(fired, metaMetricsPath(recoverySession))
-		require.Equalf(t, telemetry, err == nil, "fault at %s: %v", fired, err)
-		if _, published := storageengine.PublishedCommit(err); published || telemetry {
+		// A failed telemetry write is ignored. A journal that could not be published
+		// is written again without telemetry, so one such failure is recovered.
+		recovered := strings.HasSuffix(fired, metaMetricsPath(recoverySession)) ||
+			strings.HasSuffix(fired, ".journal.tmp") || strings.HasPrefix(fired, "publish ")
+		require.Equalf(t, recovered, err == nil, "fault at %s: %v", fired, err)
+		if _, published := storageengine.PublishedCommit(err); published || recovered {
 			requireRecoveredState(t, newDefaultLocal(t, root), "one", "two")
 		} else {
 			requireRecoveredState(t, newDefaultLocal(t, root), "one")
@@ -330,7 +333,7 @@ func TestNewEngineTransactionSelection(t *testing.T) {
 				if started {
 					return nil
 				}
-				return errors.WithStack(files.ErrVersioningUnsupported)
+				return errors.WithStack(storageengine.ErrTransactionsUnsupported)
 			}
 			engine, err := NewEngine(backend, recoveryConfig())
 			require.NoError(t, err)
@@ -338,7 +341,7 @@ func TestNewEngineTransactionSelection(t *testing.T) {
 				calls++
 				require.Equal(t, started, bound.inTransaction())
 				if started {
-					return errors.WithStack(files.ErrVersioningUnsupported)
+					return errors.WithStack(storageengine.ErrTransactionsUnsupported)
 				}
 				return nil
 			})

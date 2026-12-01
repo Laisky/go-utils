@@ -178,7 +178,7 @@ Output includes:
 
 ### 5.2 `AfterTurn` Pipeline
 
-With local storage and version-enforcing FileIO servers, the persistence steps
+With local storage that supports file locks and version-enforcing FileIO servers, the persistence steps
 below are one atomic, recoverable transaction, serialized per session. The
 model-assisted part of step 6 runs earlier, on a snapshot, without holding the
 session. See [memory transactions](../memory-transactions.md), including for

@@ -4,6 +4,7 @@
 package txn
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -20,11 +21,13 @@ const (
 	recordFormat  = "go-utils/agents-memory-journal"
 	recordVersion = 1
 	// MaxBytes bounds the content staged by one transaction, and maxChanges its
-	// number of files. Decoding enforces both, so a damaged or malicious record
-	// cannot use much more memory than a valid one.
-	MaxBytes       = 64 << 20
-	maxRecordBytes = 2 * MaxBytes
-	maxChanges     = 16384
+	// number of files. Optional content has its own small limit, so it cannot use
+	// up the space for required content. Decoding bounds both sizes and counts, so
+	// a damaged or malicious record cannot use much more memory than a valid one.
+	MaxBytes         = 64 << 20
+	maxOptionalBytes = 1 << 20
+	maxRecordBytes   = 2 * MaxBytes
+	maxChanges       = 16384
 )
 
 // Kind identifies a physical change to one file.
@@ -66,15 +69,38 @@ type Record struct {
 }
 
 type wireRecord struct {
-	Format  string       `json:"format"`
-	Version int          `json:"version"`
-	ID      string       `json:"id"`
-	Project string       `json:"project"`
-	Session string       `json:"session"`
-	Changes []wireChange `json:"changes"`
+	Format  string              `json:"format"`
+	Version int                 `json:"version"`
+	ID      string              `json:"id"`
+	Project string              `json:"project"`
+	Session string              `json:"session"`
+	Changes limited[wireChange] `json:"changes"`
 	// Data holds each distinct payload once: a turn appends equal event bytes to
 	// several logs. Byte slices keep non-UTF-8 archives intact in JSON.
-	Data [][]byte `json:"data"`
+	Data limited[[]byte] `json:"data"`
+}
+
+// limited is a JSON array that stops decoding at maxChanges elements, before
+// further ones use memory. An element can need only three bytes of JSON.
+type limited[T any] []T
+
+// UnmarshalJSON decodes one element at a time.
+func (list *limited[T]) UnmarshalJSON(body []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	if start, err := decoder.Token(); err != nil || start != json.Delim('[') {
+		return errors.New("journal entries must be an array")
+	}
+	for decoder.More() {
+		if len(*list) >= maxChanges {
+			return errors.New("journal record has too many entries")
+		}
+		var element T
+		if err := decoder.Decode(&element); err != nil {
+			return errors.Wrap(err, "decode journal entry")
+		}
+		*list = append(*list, element)
+	}
+	return nil
 }
 
 type wireChange struct {
@@ -86,6 +112,17 @@ type wireChange struct {
 	BaseTail    []byte `json:"base_tail,omitempty"`
 	BaseVersion string `json:"base_version,omitempty"`
 	Optional    bool   `json:"optional,omitempty"`
+}
+
+// Required returns the changes that are not optional.
+func Required(changes []Change) []Change {
+	required := make([]Change, 0, len(changes))
+	for _, change := range changes {
+		if !change.Optional {
+			required = append(required, change)
+		}
+	}
+	return required
 }
 
 // NewID returns a random transaction or owner identity.
@@ -177,7 +214,7 @@ func Decode(frame []byte, project string) (Record, error) {
 	if err = ValidateSession(wire.Session); err != nil {
 		return Record{}, errors.Wrap(err, "validate journal session")
 	}
-	if len(wire.Changes) > maxChanges || len(wire.Data) > len(wire.Changes) {
+	if len(wire.Data) > len(wire.Changes) {
 		return Record{}, errors.New("journal record has too many entries")
 	}
 	// Changes share one copy of each payload, however often it is referenced.

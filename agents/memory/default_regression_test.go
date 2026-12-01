@@ -293,7 +293,9 @@ func TestLargeLogLostResponseDoesNotBlockSession(t *testing.T) {
 		return nil
 	}
 	require.NoError(t, engine.AfterTurn(ctx, regressionTurn("two", "lost")))
+	mu.Lock()
 	require.True(t, lost)
+	mu.Unlock()
 	_, err = regressionRecall(ctx, newFastMCP(t, newLoopbackCaller(t, server)))
 	require.NoError(t, err)
 	require.Equal(t, 1, strings.Count(server.Snapshot(recoveryProject, logPath)[logPath], `"id":"two-in-0"`))

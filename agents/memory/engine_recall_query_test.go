@@ -49,6 +49,7 @@ func TestBeforeTurnSearchBudgetIsOptional(t *testing.T) {
 		Limits:  local.Limits{MaxSearchEntries: 1},
 	})
 	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, backend.Close()) })
 	engine, err := NewEngine(backend, recoveryConfig())
 	require.NoError(t, err)
 	require.NoError(t, engine.AfterTurn(ctx, recoveryInput("seed")))

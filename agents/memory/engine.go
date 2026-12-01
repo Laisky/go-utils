@@ -267,9 +267,7 @@ func (engine *StandardEngine) compactRuntimeContext(
 		Summary: summary,
 	}
 
-	newEvents := make([]LogEvent, 0, len(recent)+1)
-	newEvents = append(newEvents, compactEvent)
-	newEvents = append(newEvents, recent...)
+	newEvents := append([]LogEvent{compactEvent}, recent...)
 
 	body, err := marshalJSONL(newEvents)
 	if err != nil {

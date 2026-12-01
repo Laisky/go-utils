@@ -1,6 +1,7 @@
 package local
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"io/fs"
@@ -9,14 +10,20 @@ import (
 	"path/filepath"
 
 	"github.com/Laisky/errors/v2"
+	"github.com/Laisky/zap"
 
 	"github.com/Laisky/go-utils/v6/agents/memory/internal/fault"
 	"github.com/Laisky/go-utils/v6/agents/memory/internal/txn"
 	memorystorage "github.com/Laisky/go-utils/v6/agents/memory/storage"
+	"github.com/Laisky/go-utils/v6/log"
 )
 
 // maxJournalBytes bounds a journal read. Encoding cannot exceed this size.
 const maxJournalBytes = 3 * txn.MaxBytes
+
+// retiredMarker replaces the start of a fully applied journal. A valid journal
+// starts with the zstd magic number, so it cannot start with the marker.
+const retiredMarker = "RETIRED\n"
 
 var _ memorystorage.TransactionalEngine = (*Engine)(nil)
 
@@ -36,7 +43,9 @@ func (engine *Engine) TransactionOwner() memorystorage.Engine { return engine }
 // applied to the ordinary files in place. If that is interrupted, the next
 // operation on the session, in any process, finishes it before continuing. An
 // error means that nothing was committed unless storage.PublishedCommit reports
-// otherwise. A root that cannot be written permits read-only transactions.
+// otherwise. A root that cannot be written permits read-only transactions. Where
+// files cannot be locked, it returns storage.ErrTransactionsUnsupported before
+// calling fn, unless a committed transaction is pending.
 func (engine *Engine) Transaction(
 	ctx context.Context, project, sessionID string, fn func(memorystorage.Engine) error,
 ) error {
@@ -66,7 +75,18 @@ func (engine *Engine) Transaction(
 	if len(changes) == 0 {
 		return nil
 	}
-	return engine.commit(ctx, held, sessionID, changes)
+	err = engine.commit(ctx, held, sessionID, changes)
+	required := txn.Required(changes)
+	if _, published := memorystorage.PublishedCommit(err); err == nil || published || len(required) == len(changes) {
+		return err
+	}
+	// Nothing was committed. Telemetry must not be the reason, for example on a
+	// full disk, so try again without it.
+	log.Shared.Debug("memory transaction continues without optional changes", zap.Error(err))
+	if len(required) == 0 {
+		return nil
+	}
+	return engine.commit(ctx, held, sessionID, required)
 }
 
 // commit publishes and applies changes while held owns their session.
@@ -103,7 +123,7 @@ func (engine *Engine) commit(
 		return memorystorage.NewCommitError(err, memorystorage.CommitOutcomeUncertain)
 	}
 	if err = engine.apply(ctx, root, changes); err == nil {
-		err = engine.retire(ctx, held, frame)
+		err = engine.retire(ctx, held.journal)
 	}
 	return memorystorage.NewCommitError(err, memorystorage.CommitOutcomeDurable)
 }
@@ -137,6 +157,10 @@ func (engine *Engine) recover(ctx context.Context, held *scope, journal string) 
 	if held.readOnly != nil {
 		return errors.Wrap(held.readOnly, "a pending memory transaction needs write access to the storage root")
 	}
+	if bytes.HasPrefix(frame, []byte(retiredMarker)) {
+		// The journal was applied, but marking or removing it may not be durable.
+		return errors.Wrap(engine.retire(ctx, journal), "confirm retired memory transaction")
+	}
 	record, err := txn.Decode(frame, held.project)
 	if err != nil {
 		return errors.Wrap(err, "read pending memory transaction")
@@ -156,7 +180,7 @@ func (engine *Engine) recover(ctx context.Context, held *scope, journal string) 
 	if err = engine.apply(ctx, root, record.Changes); err != nil {
 		return errors.Wrap(err, "apply pending memory transaction")
 	}
-	return errors.Wrap(engine.retire(ctx, pending, frame), "retire pending memory transaction")
+	return errors.Wrap(engine.retire(ctx, journal), "retire pending memory transaction")
 }
 
 // readJournal returns a bounded journal frame, or nil when none is pending.
@@ -221,23 +245,30 @@ func (engine *Engine) writeDurable(ctx context.Context, name string, body []byte
 	})
 }
 
-// retire removes a fully applied journal. The removal is made durable before the
-// session is unlocked, so a reappearing journal cannot undo a later change. If
-// that fails, the journal is put back: the next operation then has to replay and
-// retire it durably before it can change anything.
-func (engine *Engine) retire(ctx context.Context, held *scope, frame []byte) error {
-	if err := fault.Check(ctx, "retire", held.journal); err != nil {
+// retire durably marks a fully applied journal before removing it, all before
+// the session is unlocked. The marker overwrites the journal's start in place, so
+// it needs no new directory entry: if the removal is lost in a power failure, the
+// journal that reappears is already marked and cannot undo a later change. If
+// marking fails, the journal stays visible, and the next operation, in any
+// process, has to retire it durably before it can change anything.
+func (engine *Engine) retire(ctx context.Context, journal string) error {
+	if err := fault.Check(ctx, "retire", journal); err != nil {
 		return err
 	}
-	if err := engine.root.Remove(held.journal); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return errors.Wrap(err, "remove applied journal")
+	file, err := engine.root.OpenFile(journal, os.O_WRONLY, 0)
+	if err != nil {
+		return errors.Wrap(err, "open applied journal")
 	}
-	err := syncAt(ctx, engine.root, held.dir)
-	if err == nil {
-		return nil
+	if err = finishFile(ctx, file, journal, func() error {
+		_, writeErr := file.WriteAt([]byte(retiredMarker), 0)
+		return errors.Wrap(writeErr, "mark applied journal")
+	}); err != nil {
+		return err
 	}
-	_, restoreErr := engine.publish(ctx, held, frame)
-	return errors.Join(err, restoreErr)
+	if err = fault.Check(ctx, "remove", journal); err != nil {
+		return err
+	}
+	return errors.Wrap(engine.root.Remove(journal), "remove applied journal")
 }
 
 // finishFile runs write, then flushes and closes file, reporting every failure.

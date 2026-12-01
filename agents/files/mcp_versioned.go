@@ -170,12 +170,17 @@ func (storage *MCPStorage) DeleteVersion(ctx context.Context, project, path, ver
 	}, nil), "call file_delete")
 }
 
-// callConditional sends a conditional mutation. Repeating it after a lost
-// acknowledgement cannot apply it twice, because a first application changes the
-// version. A conflict following such a failure is therefore reported as
-// undetermined: it may be this call's own successful attempt. Only a non-retryable
-// error carrying a server code proves that an attempt was not applied.
-func (storage *MCPStorage) callConditional(ctx context.Context, tool string, args, out any) error {
+// callConditional sends a conditional mutation. Repeating one that expects a
+// version after a lost acknowledgement cannot apply it twice, because a first
+// application changes the version. One that creates a file is not repeated:
+// another client could delete the file first, and it would be created again. A
+// conflict after a lost acknowledgement is reported as undetermined, because it
+// may be caused by this call's own successful attempt. Only a non-retryable error
+// with a server code proves that an attempt was not applied.
+func (storage *MCPStorage) callConditional(
+	ctx context.Context, tool string, args map[string]any, out any,
+) error {
+	_, repeatable := args[mcpArgExpectedVersion]
 	undetermined := false
 	for attempt := 0; ; attempt++ {
 		if err := ctx.Err(); err != nil {
@@ -197,7 +202,7 @@ func (storage *MCPStorage) callConditional(ctx context.Context, tool string, arg
 			return errors.Wrap(err, "call tool")
 		}
 		undetermined = true
-		if !known || !toolErr.IsRetryable() || attempt == len(storage.retryDelays) {
+		if !repeatable || !known || !toolErr.IsRetryable() || attempt == len(storage.retryDelays) {
 			return errors.Join(errors.WithStack(ErrOutcomeUnknown), err)
 		}
 		timer := time.NewTimer(storage.retryDelays[attempt])
@@ -216,20 +221,26 @@ func (storage *MCPStorage) callConditional(ctx context.Context, tool string, arg
 func (storage *MCPStorage) writeLatest(ctx context.Context,
 	project, path, content string, mode WriteMode, offset int64,
 ) error {
-	var err error
+	var err, unknown error // unknown is an earlier attempt that may have been applied.
 	for range maxUnconditionalAttempts {
+		if errors.Is(err, ErrOutcomeUnknown) {
+			unknown = err
+		}
 		_, version, statErr := storage.StatVersion(ctx, project, path)
 		if statErr != nil {
-			return errors.Join(err, statErr)
+			return errors.Join(unknown, statErr)
 		}
 		_, err = storage.WriteVersion(ctx, project, path, content, mode, offset, version)
 		repeatable := errors.Is(err, ErrVersionConflict) && !errors.Is(err, ErrOutcomeUnknown) ||
 			errors.Is(err, ErrOutcomeUnknown) && mode != WriteModeAppend && !errors.Is(err, ErrVersionMissing)
-		if err == nil || !repeatable {
-			return err
+		if err == nil {
+			return nil
+		}
+		if !repeatable {
+			return errors.Join(unknown, err)
 		}
 	}
-	return errors.Wrap(err, "file kept changing concurrently")
+	return errors.Wrap(errors.Join(unknown, err), "file kept changing concurrently")
 }
 
 // deleteLatest applies an unconditional delete to a server that requires
@@ -246,7 +257,7 @@ func (storage *MCPStorage) deleteLatest(ctx context.Context, project, path strin
 	case !recursive:
 		return errors.WithStack(&ToolError{Code: ErrorCodeNotEmpty, Message: "directory not empty"})
 	default:
-		return storage.deleteTree(ctx, project, path)
+		return storage.deleteTree(ctx, project, path, map[string]struct{}{})
 	}
 }
 
@@ -273,10 +284,12 @@ func (storage *MCPStorage) deleteOnce(ctx context.Context, project, path, versio
 	return err
 }
 
-// deleteTree removes each file below an implicit directory at most once. Like a
-// server-side recursive delete, it does not remove defaults that it reveals.
-func (storage *MCPStorage) deleteTree(ctx context.Context, project, path string) error {
-	deleted := map[string]struct{}{}
+// deleteTree removes each file below an implicit directory at most once, using
+// deleted to remember them. Like a server-side recursive delete, it does not
+// remove defaults that it reveals.
+func (storage *MCPStorage) deleteTree(
+	ctx context.Context, project, path string, deleted map[string]struct{},
+) error {
 	for {
 		entries, more, err := storage.List(ctx, project, path, mcpTreeDepth, mcpTreeLimit)
 		if hasToolCode(err, ErrorCodeNotFound) {
@@ -285,32 +298,49 @@ func (storage *MCPStorage) deleteTree(ctx context.Context, project, path string)
 		if err != nil {
 			return errors.Wrap(err, "list directory to delete")
 		}
-		progress, nested := false, false
+		progress := false
 		for _, entry := range entries {
-			relative, inside := strings.CutPrefix(entry.Path, path+"/")
-			if !inside {
-				return errors.New("directory listing contains a path outside the directory")
-			}
-			if entry.Type != FileTypeFile {
-				nested = nested || strings.Count(relative, "/")+1 >= mcpTreeDepth
-				continue
-			}
 			if _, done := deleted[entry.Path]; done {
 				continue
 			}
-			deleted[entry.Path], progress = struct{}{}, true
-			if err = storage.deleteLatest(ctx, project, entry.Path, false); err != nil &&
-				!hasToolCode(err, ErrorCodeNotFound) {
-				return errors.Wrap(err, "delete directory entry")
+			handled, err := storage.deleteEntry(ctx, project, path, entry, deleted)
+			if err != nil {
+				return err
 			}
-		}
-		if nested || more && !progress {
-			return errors.New("directory is too large or too deeply nested to delete completely")
+			progress = progress || handled
 		}
 		if !more {
 			return nil
 		}
+		if !progress {
+			return errors.New("directory is too large to delete completely")
+		}
 	}
+}
+
+// deleteEntry deletes a listed file. A directory at the depth limit of the listing
+// of path is listed separately; path lengths bound that recursion. Other
+// directories need no work, because their files are listed as well.
+func (storage *MCPStorage) deleteEntry(
+	ctx context.Context, project, path string, entry FileInfo, deleted map[string]struct{},
+) (handled bool, err error) {
+	relative, inside := strings.CutPrefix(entry.Path, path+"/")
+	if !inside {
+		return false, errors.New("directory listing contains a path outside the directory")
+	}
+	if entry.Type != FileTypeFile {
+		if strings.Count(relative, "/")+1 < mcpTreeDepth {
+			return false, nil
+		}
+		deleted[entry.Path] = struct{}{}
+		return true, storage.deleteTree(ctx, project, entry.Path, deleted)
+	}
+	deleted[entry.Path] = struct{}{}
+	err = storage.deleteLatest(ctx, project, entry.Path, false)
+	if hasToolCode(err, ErrorCodeNotFound) {
+		return true, nil
+	}
+	return true, errors.Wrap(err, "delete directory entry")
 }
 
 // requiresVersions records and reports that the server rejected an unconditional

@@ -1,13 +1,16 @@
 package local
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/Laisky/go-utils/v6/agents/memory/internal/fault"
+	"github.com/Laisky/go-utils/v6/agents/memory/internal/txn"
 	memorystorage "github.com/Laisky/go-utils/v6/agents/memory/storage"
 )
 
@@ -137,44 +140,125 @@ func TestViewFinishesOtherSessionsCommit(t *testing.T) {
 	requireNoControlFiles(t, root)
 }
 
-// TestFailedJournalRemovalIsRetried cannot confirm that a journal's removal is
-// durable. The journal must be visible again before the session is unlocked, so
-// a later ordinary write first has to retire it durably.
-func TestFailedJournalRemovalIsRetried(t *testing.T) {
+// TestFailedJournalRetirementBlocksSession cannot make the mark on an applied
+// journal durable. Until that succeeds, no operation may use the session, in any
+// process. Afterwards, a journal that reappears cannot undo a later change.
+func TestFailedJournalRetirementBlocksSession(t *testing.T) {
 	root := t.TempDir()
 	journal := filepath.Join(root, controlRoot, txnProject, sessionKey(txnSession)+journalSuffix)
-	retiring := false
-	ctx := fault.With(t.Context(), func(step, _ string) error {
-		retiring = retiring || step == "retire"
-		if retiring && step == "sync-dir" {
-			return errInjected
-		}
-		return nil
-	})
-	err := openTest(t, root).Transaction(ctx, txnProject, txnSession, func(view memorystorage.Engine) error {
-		return view.Write(ctx, txnProject, txnRoot+"state", "old", memorystorage.WriteModeTruncate, 0)
+	failing := func() context.Context {
+		return fault.With(t.Context(), func(step, target string) error {
+			if step == "sync" && strings.HasSuffix(target, journalSuffix) {
+				return errInjected
+			}
+			return nil
+		})
+	}
+	write := func(ctx context.Context, body string) error {
+		return openTest(t, root).Write(ctx, txnProject, txnRoot+"state", body, memorystorage.WriteModeTruncate, 0)
+	}
+	err := openTest(t, root).Transaction(failing(), txnProject, txnSession, func(view memorystorage.Engine) error {
+		return view.Write(t.Context(), txnProject, txnRoot+"state", "old", memorystorage.WriteModeTruncate, 0)
 	})
 	require.ErrorIs(t, err, errInjected)
 	outcome, published := memorystorage.PublishedCommit(err)
 	require.True(t, published)
 	require.Equal(t, memorystorage.CommitOutcomeDurable, outcome)
-	require.FileExists(t, journal)
+	for range 2 { // Each attempt is a new handle, as in a new process.
+		require.ErrorIs(t, write(failing(), "blocked"), errInjected)
+		require.ErrorIs(t, openTest(t, root).Delete(failing(), txnProject, txnRoot+"state", false), errInjected)
+		_, err = openTest(t, root).Read(failing(), txnProject, txnRoot+"state", 0, -1)
+		require.ErrorIs(t, err, errInjected)
+	}
+	marked, err := os.ReadFile(journal)
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(string(marked), retiredMarker))
 
-	var retired []string
-	ctx = fault.With(t.Context(), func(step, target string) error {
-		if step == "retire" || len(retired) > 0 {
-			retired = append(retired, step+" "+target)
-		}
-		return nil
-	})
-	engine := openTest(t, root)
-	require.NoError(t, engine.Write(ctx, txnProject, txnRoot+"state", "newer", memorystorage.WriteModeTruncate, 0))
-	require.Len(t, retired, 2, "the removal must be flushed before the write")
-	require.Contains(t, retired[1], "sync-dir ")
+	var steps []string
+	ctx := fault.With(t.Context(), func(step, _ string) error { steps = append(steps, step); return nil })
+	require.NoError(t, write(ctx, "newer"))
+	require.Equal(t, []string{"retire", "sync", "remove"}, steps, "a retired journal is marked again, but never replayed")
 	require.NoFileExists(t, journal)
-	body, err := engine.Read(t.Context(), txnProject, txnRoot+"state", 0, -1)
+
+	// The removal may be lost in a power failure, but the durable mark is not.
+	require.NoError(t, os.WriteFile(journal, marked, 0o600))
+	body, err := openTest(t, root).Read(t.Context(), txnProject, txnRoot+"state", 0, -1)
 	require.NoError(t, err)
 	require.Equal(t, "newer", body)
+	require.NoFileExists(t, journal)
+}
+
+// TestOptionalChangesNeverFail commits required changes without telemetry if the
+// journal cannot be written, and ignores a failure of telemetry alone.
+func TestOptionalChangesNeverFail(t *testing.T) {
+	for _, required := range []bool{true, false} {
+		root, failed := seedRoot(t), false
+		ctx := fault.With(t.Context(), func(step, _ string) error {
+			if step == "publish" && !failed {
+				failed = true
+				return errInjected
+			}
+			return nil
+		})
+		require.NoError(t, openTest(t, root).Transaction(ctx, txnProject, txnSession, func(view memorystorage.Engine) error {
+			optional, ok := view.(*txn.View)
+			require.True(t, ok)
+			if err := optional.WriteOptional(ctx, txnProject, txnRoot+"metrics", "m"); err != nil || !required {
+				return err
+			}
+			return view.Write(ctx, txnProject, txnRoot+"latest", "kept", memorystorage.WriteModeTruncate, 0)
+		}))
+		require.True(t, failed)
+		state := tree(t, filepath.Join(root, txnProject))
+		require.NotContains(t, state, "memory/s/metrics")
+		require.Equal(t, required, state["memory/s/latest"] == "kept")
+		requireNoControlFiles(t, root)
+	}
+}
+
+// TestOptionalContentHasItsOwnLimit keeps the space for required content.
+func TestOptionalContentHasItsOwnLimit(t *testing.T) {
+	ctx := t.Context()
+	require.NoError(t, openTest(t, t.TempDir()).Transaction(ctx, txnProject, txnSession, func(view memorystorage.Engine) error {
+		optional, ok := view.(*txn.View)
+		require.True(t, ok)
+		large := strings.Repeat("x", 1<<20)
+		require.NoError(t, optional.WriteOptional(ctx, txnProject, txnRoot+"metrics", large))
+		require.Error(t, optional.WriteOptional(ctx, txnProject, txnRoot+"more", "x"))
+		require.NoError(t, optional.WriteOptional(ctx, txnProject, txnRoot+"metrics", large), "replacing it needs no more space")
+		return view.Write(ctx, txnProject, txnRoot+"metrics", "required", memorystorage.WriteModeTruncate, 0)
+	}))
+}
+
+// TestViewListFillsLimitAfterDeletion returns entries behind deleted ones.
+func TestViewListFillsLimitAfterDeletion(t *testing.T) {
+	ctx, engine := t.Context(), openTest(t, t.TempDir())
+	for _, name := range []string{"a", "b", "c"} {
+		require.NoError(t, engine.Write(ctx, txnProject, txnRoot+name, "x", memorystorage.WriteModeTruncate, 0))
+	}
+	require.NoError(t, engine.Transaction(ctx, txnProject, txnSession, func(view memorystorage.Engine) error {
+		require.NoError(t, view.Delete(ctx, txnProject, txnRoot+"a", false))
+		entries, more, err := view.List(ctx, txnProject, "/memory/s", 1, 1)
+		require.NoError(t, err)
+		require.True(t, more)
+		require.Len(t, entries, 1)
+		require.Equal(t, txnRoot+"b", entries[0].Path)
+		return nil
+	}))
+}
+
+// TestMissingLocks falls back only without a journal. A pending one shows that
+// transactions are used elsewhere, where independent writes could damage data.
+func TestMissingLocks(t *testing.T) {
+	engine := openTest(t, seedRoot(t))
+	dir := controlRoot + "/" + txnProject
+	err := engine.withoutLocks(dir, errInjected)
+	require.ErrorIs(t, err, memorystorage.ErrTransactionsUnsupported)
+	require.ErrorIs(t, err, errInjected)
+	require.NoError(t, engine.root.WriteFile(dir+"/"+sessionKey("any")+journalSuffix, []byte("x"), 0o600))
+	err = engine.withoutLocks(dir, errInjected)
+	require.ErrorIs(t, err, errInjected)
+	require.NotErrorIs(t, err, memorystorage.ErrTransactionsUnsupported)
 }
 
 // TestAliasedTargetsAreRejected prevents a lost append when two names share one

@@ -87,5 +87,7 @@ compatibility using local fixtures. It does not impose application transport pol
 The memory transaction tests also cover local commit, recovery, locking and damaged
 journals; remote lease expiry, delayed requests and lost responses; versioned and
 older FileIO servers; frozen `v6` data; and independent maintenance stages. They
-run on every platform and need no external service. Real process exits, permission
+need no external service, and run on platforms with file locks (Unix, except AIX
+and Solaris, and Windows). Cross-compiling or vetting another platform does not
+run them. Real process exits, permission
 failures and exhaustive remote faults remain in the full local suite.

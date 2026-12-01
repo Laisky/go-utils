@@ -410,7 +410,7 @@ Success response example:
 - `NOT_FOUND`: target path does not exist
 - `IS_DIRECTORY`: file operation used on directory path
 - `NOT_DIRECTORY`: a parent segment is an existing file
-- `NOT_EMPTY`: directory is not empty and `recursive=false`
+- `NOT_EMPTY`: from older servers without version preconditions, for a directory that is not empty without `recursive=true`
 - `PERMISSION_DENIED`: missing permission or forbidden operation (for example root delete)
 - `PAYLOAD_TOO_LARGE`: write payload exceeds limit
 - `QUOTA_EXCEEDED`: project storage quota exceeded
@@ -443,7 +443,7 @@ mcp_call '{"jsonrpc":"2.0","id":205,"method":"tools/call","params":{"name":"file
 
 - Always initialize a session and cache `Mcp-Session-Id`.
 - Parse error JSON by `code` and branch your retry/fallback logic.
-- If a write's response is lost, repeat the identical request with the same precondition. It cannot be applied twice. A `VERSION_CONFLICT` then means that either your first attempt or another client changed the file, so read it to find out.
+- If the response to a write with `expected_version` is lost, repeat the identical request. It cannot be applied twice. Do not repeat a `create_only` request: another client may have deleted the new file, and it would be created again. Read the path instead. A `VERSION_CONFLICT` then means that either your first attempt or another client changed the file, so read it to find out.
 - For `file_search`, allow a short delay after writes for indexing visibility.
 
 If you want, I can also add a compact ~30-line Bash wrapper that handles session bootstrap and unified error parsing automatically.

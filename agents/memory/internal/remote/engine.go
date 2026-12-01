@@ -55,6 +55,8 @@ const (
 	completedWindow = 64
 	resolveAttempts = 8
 	applyAttempts   = 16
+	// observationSweep is the number of observations that starts a cleanup.
+	observationSweep = 1024
 )
 
 // ErrLeaseLost reports that another client took over the session before this
@@ -79,6 +81,7 @@ type Engine struct {
 type observation struct {
 	version string
 	since   time.Time
+	used    time.Time
 }
 
 // lease is this client's ownership of a session, proven by its control version.
@@ -133,8 +136,9 @@ func (engine *Engine) TransactionOwner() storage.Engine { return engine }
 // /memory/<sessionID>, and only with valid UTF-8 content. Reads of other sessions
 // are not coordinated with their transactions.
 //
-// It returns files.ErrVersioningUnsupported, before calling fn, when the server
-// does not enforce versions. Otherwise an error means that nothing was committed,
+// It returns storage.ErrTransactionsUnsupported and
+// files.ErrVersioningUnsupported, before calling fn, when the server does not
+// enforce versions. Otherwise an error means that nothing was committed,
 // unless storage.PublishedCommit reports a committed transaction that the next
 // operation will finish, or the error is files.ErrOutcomeUnknown.
 func (engine *Engine) Transaction(
@@ -148,7 +152,8 @@ func (engine *Engine) Transaction(
 		return errors.Wrap(err, "check transaction support")
 	}
 	if !supported {
-		return errors.WithStack(files.ErrVersioningUnsupported)
+		return errors.Join(
+			errors.WithStack(storage.ErrTransactionsUnsupported), errors.WithStack(files.ErrVersioningUnsupported))
 	}
 	sum := sha256.Sum256([]byte(sessionID))
 	held, err := engine.acquire(ctx, session{
@@ -187,13 +192,21 @@ func (engine *Engine) Transaction(
 	if len(changes) == 0 {
 		return nil
 	}
-	if err = engine.checkSizes(changes); err != nil {
+	if changes, err = engine.checkSizes(changes); err != nil || len(changes) == 0 {
 		return err
 	}
 	for index := range changes {
 		changes[index].BaseVersion = base.versions[changes[index].Path]
 	}
 	settled, err = engine.commit(ctx, held, changes)
+	if required := txn.Required(changes); err != nil && !settled && len(required) < len(changes) {
+		// The server definitely refused this commit and the lease is still held.
+		// Telemetry must not be the reason, so try again without it.
+		log.Shared.Debug("memory transaction continues without optional changes", zap.Error(err))
+		if err = nil; len(required) > 0 {
+			settled, err = engine.commit(ctx, held, required)
+		}
+	}
 	return err
 }
 
@@ -268,26 +281,38 @@ func (engine *Engine) abandon(ctx context.Context, target session, owner string)
 }
 
 // renew extends the lease when a third of it has passed. It runs before each
-// snapshot operation, so a transaction needs no background goroutine.
+// snapshot operation, so a transaction needs no background goroutine. A renewal
+// counts only once the control file shows it, and from before its first request.
 func (engine *Engine) renew(ctx context.Context, held *lease) error {
-	if engine.now().Sub(held.renewed) < engine.lease/3 {
+	started := engine.now()
+	if started.Sub(held.renewed) < engine.lease/3 {
 		return nil
 	}
-	next := held.control
-	started := engine.now()
-	version, err := engine.writeControl(ctx, held.session, &next, held.version)
-	if errors.Is(err, files.ErrOutcomeUnknown) {
-		// Only this owner writes while the control names it.
-		if current, live, readErr := engine.readControl(ctx, held.session); readErr == nil &&
-			current.State == stateLocked && current.Owner == held.control.Owner {
-			next, version, err = current, live, nil
+	for range resolveAttempts {
+		next := held.control
+		version, err := engine.writeControl(ctx, held.session, &next, held.version)
+		if err != nil {
+			if !errors.Is(err, files.ErrOutcomeUnknown) && !errors.Is(err, files.ErrVersionConflict) {
+				return err
+			}
+			// A conflict can be caused by an earlier renewal with a lost response.
+			current, live, readErr := engine.readControl(ctx, held.session)
+			if readErr != nil {
+				return errors.Join(err, readErr)
+			}
+			if live == held.version {
+				continue // Not renewed yet; repeating the same condition is safe.
+			}
+			// Only this owner writes while the control names it.
+			if current.State != stateLocked || current.Owner != held.control.Owner {
+				return leaseLost(err)
+			}
+			next, version = current, live
 		}
+		held.control, held.version, held.renewed = next, version, started
+		return nil
 	}
-	if err != nil {
-		return lostLease(err)
-	}
-	held.control, held.version, held.renewed = next, version, started
-	return nil
+	return errors.New("renewal of the memory session lease was not confirmed")
 }
 
 // release returns the session to idle. Success proves that no other client
@@ -302,7 +327,7 @@ func (engine *Engine) release(ctx context.Context, held *lease) error {
 			return nil
 		}
 		if !errors.Is(err, files.ErrOutcomeUnknown) {
-			return lostLease(err)
+			return leaseLost(err)
 		}
 		current, version, readErr := engine.readControl(ctx, held.session)
 		if readErr != nil {
@@ -314,36 +339,40 @@ func (engine *Engine) release(ctx context.Context, held *lease) error {
 		if version != held.version {
 			// Another client may already have used the session after this release
 			// succeeded, or after the lease was lost. Treat it as lost.
-			return lostLease(err)
+			return leaseLost(err)
 		}
 	}
 	return errors.New("release of the memory session was not confirmed")
 }
 
 // checkSizes rejects files over the server's size limit while the transaction can
-// still be abandoned. After the commit point, the server would refuse such a
-// change each time, and the session could not be used.
-func (engine *Engine) checkSizes(changes []txn.Change) error {
+// still be abandoned, and drops optional ones. After the commit point, the server
+// would refuse such a change each time, and the session could not be used.
+func (engine *Engine) checkSizes(changes []txn.Change) ([]txn.Change, error) {
 	limited, ok := engine.store.(sizeLimited)
 	if !ok || limited.FileSizeLimit() <= 0 {
-		return nil
+		return changes, nil
 	}
+	kept := make([]txn.Change, 0, len(changes))
 	for _, change := range changes {
 		size := int64(len(change.Data))
 		if change.Kind == txn.KindAppend {
 			size += change.BaseSize
 		}
-		if size > limited.FileSizeLimit() && !change.Optional {
-			return errors.Wrapf(files.ErrStorageBudgetExceeded,
+		if size <= limited.FileSizeLimit() {
+			kept = append(kept, change)
+		} else if !change.Optional {
+			return nil, errors.Wrapf(files.ErrStorageBudgetExceeded,
 				"%s would have %d bytes, over the server's limit of %d (MaxFileBytes)",
 				change.Path, size, limited.FileSizeLimit())
 		}
 	}
-	return nil
+	return kept, nil
 }
 
 // commit publishes changes and applies them. settled means that the lease no
-// longer needs to be released.
+// longer needs to be released. An error that is not settled means that nothing was
+// committed and the lease is still held.
 func (engine *Engine) commit(
 	ctx context.Context, held *lease, changes []txn.Change,
 ) (settled bool, err error) {
@@ -357,10 +386,13 @@ func (engine *Engine) commit(
 	}
 	next := held.control.next(stateCommitted)
 	next.ID, next.Journal = id, frame
-	for _, change := range changes {
+	for _, change := range txn.Required(changes) {
 		next.minBytes = max(next.minBytes, len(change.Data))
 	}
 	version, err := engine.writeControl(ctx, held.session, &next, held.version)
+	if err != nil && !errors.Is(err, files.ErrOutcomeUnknown) && !errors.Is(err, files.ErrVersionConflict) {
+		return false, errors.Wrap(err, "commit memory transaction")
+	}
 	// The commit may exist now, so nothing below depends on the caller's context.
 	ctx, cancel := detach(ctx)
 	defer cancel()
@@ -381,10 +413,6 @@ func (engine *Engine) commit(
 func (engine *Engine) resolve(
 	ctx context.Context, held *lease, id string, cause error,
 ) (version string, finished bool, err error) {
-	unknown := errors.Is(cause, files.ErrOutcomeUnknown)
-	if !unknown && !errors.Is(cause, files.ErrVersionConflict) {
-		return "", false, errors.Join(errors.Wrap(cause, "commit memory transaction"), engine.release(ctx, held))
-	}
 	lastErr := cause
 	for attempt := range resolveAttempts {
 		if attempt > 0 && !pause(ctx, time.Duration(attempt)*minPoll) {
@@ -400,10 +428,12 @@ func (engine *Engine) resolve(
 		case slices.Contains(current.Completed, id):
 			return "", true, nil
 		case live != held.version:
-			if current.Commits-held.control.Commits >= completedWindow {
+			if current.Commits-held.control.Commits > completedWindow {
 				return "", false, errors.Join(errors.WithStack(files.ErrOutcomeUnknown), cause)
 			}
-			return "", false, lostLease(cause)
+			// The session moved on without this transaction, and its request can no
+			// longer succeed, so the cause's own unknown result is resolved.
+			return "", false, errors.Wrap(ErrLeaseLost, "memory transaction was not committed: "+cause.Error())
 		}
 		// The request has not been applied, but might still be in flight. Moving
 		// the control version makes it fail.
@@ -415,117 +445,28 @@ func (engine *Engine) resolve(
 	return "", false, errors.Join(errors.WithStack(files.ErrOutcomeUnknown), cause, lastErr)
 }
 
-// finish applies a committed transaction and returns its session to idle. Several
-// clients may do this concurrently.
-func (engine *Engine) finish(ctx context.Context, target session, current control, version string) error {
-	record, err := txn.Decode(current.Journal, target.project)
-	if err != nil {
-		return errors.Wrap(err, "read committed memory transaction")
-	}
-	if record.ID != current.ID || record.Session != target.name {
-		return errors.New("committed memory transaction belongs to another session")
-	}
-	for _, change := range record.Changes {
-		superseded, err := engine.apply(ctx, target, version, change)
-		if superseded {
-			return nil
-		}
-		if err != nil && !change.Optional {
-			return errors.Wrapf(err, "apply %s", change.Path)
-		}
-	}
-	for range resolveAttempts {
-		next := current.next(stateIdle)
-		next.Commits++
-		next.Completed = append(slices.Clone(current.Completed), current.ID)
-		next.Completed = next.Completed[max(0, len(next.Completed)-completedWindow):]
-		_, err = engine.writeControl(ctx, target, &next, version)
-		if err == nil {
-			return nil
-		}
-		if !errors.Is(err, files.ErrVersionConflict) && !errors.Is(err, files.ErrOutcomeUnknown) {
-			break
-		}
-		live, readErr := engine.currentVersion(ctx, target)
-		if readErr == nil && live != version {
-			return nil // Finished, by this request or by another client.
-		}
-	}
-	return errors.Wrap(err, "finish memory transaction")
-}
-
-// apply makes one change visible exactly once. superseded means that another
-// client has finished the whole transaction, so this client must stop.
-//
-// Only transactions change memory files. If something else did since the
-// snapshot, its data is kept where possible: appended data is added after it, a
-// changed file is not deleted, and only a full replacement takes precedence, as
-// with any unconditional write. The session is checked after reading the file and
-// before adopting the file's version, so a delayed client cannot overwrite the
-// result of a later transaction.
-func (engine *Engine) apply(
-	ctx context.Context, target session, controlVersion string, change txn.Change,
-) (superseded bool, err error) {
-	base := change.BaseVersion
-	for attempt := range applyAttempts {
-		if attempt > 0 && !pause(ctx, min(time.Duration(attempt)*minPoll, maxPoll)) {
-			return false, errors.Wrap(ctx.Err(), "apply change")
-		}
-		switch change.Kind {
-		case txn.KindDelete:
-			err = engine.store.DeleteVersion(ctx, target.project, change.Path, base)
-		case txn.KindAppend:
-			_, err = engine.store.WriteVersion(
-				ctx, target.project, change.Path, change.Data, files.WriteModeAppend, 0, base)
-		default:
-			_, err = engine.store.WriteVersion(
-				ctx, target.project, change.Path, change.Data, files.WriteModeTruncate, 0, base)
-		}
-		if err == nil {
-			return false, nil
-		}
-		if !errors.Is(err, files.ErrVersionConflict) && !errors.Is(err, files.ErrOutcomeUnknown) {
-			return false, errors.Wrap(err, "change file")
-		}
-		version, done, readErr := engine.observe(ctx, target.project, change)
-		if readErr != nil {
-			err = errors.Join(err, readErr)
-			continue
-		}
-		if version == base {
-			continue // Not applied yet; repeating the same condition is safe.
-		}
-		if done {
-			return false, nil
-		}
-		live, readErr := engine.currentVersion(ctx, target)
-		if readErr != nil {
-			err = errors.Join(err, readErr)
-			continue
-		}
-		if live != controlVersion {
-			return true, nil
-		}
-		if change.Kind == txn.KindDelete {
-			return false, nil
-		}
-		base = version
-	}
-	return false, errors.Wrap(err, "file kept changing while applying a transaction")
-}
-
 // unchangedFor reports whether this process has seen version, without any change,
-// for at least duration. It starts timing a newly seen version.
+// for at least duration. It starts timing a newly seen version. Observations that
+// no caller has used for two maximum leases are dropped from time to time.
 func (engine *Engine) unchangedFor(target session, version string, duration time.Duration) bool {
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
-	key := target.project + "\x00" + target.path
+	now, key := engine.now(), target.project+"\x00"+target.path
 	seen, ok := engine.observed[key]
+	if !ok && len(engine.observed) >= observationSweep {
+		for other, stale := range engine.observed {
+			if now.Sub(stale.used) > 2*maxLease {
+				delete(engine.observed, other)
+			}
+		}
+	}
 	if !ok || seen.version != version {
-		engine.observed[key] = observation{version: version, since: engine.now()}
+		engine.observed[key] = observation{version: version, since: now, used: now}
 		return duration <= 0
 	}
-	return engine.now().Sub(seen.since) >= duration
+	seen.used = now
+	engine.observed[key] = seen
+	return now.Sub(seen.since) >= duration
 }
 
 // forget drops the observation of a session that is owned again.
@@ -535,8 +476,8 @@ func (engine *Engine) forget(target session) {
 	delete(engine.observed, target.project+"\x00"+target.path)
 }
 
-// lostLease classifies a definite version conflict as a lost lease.
-func lostLease(err error) error {
+// leaseLost classifies a definite version conflict as a lost lease.
+func leaseLost(err error) error {
 	if errors.Is(err, files.ErrVersionConflict) {
 		return errors.Join(errors.WithStack(ErrLeaseLost), err)
 	}

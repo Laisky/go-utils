@@ -32,17 +32,27 @@ func TestRecordRoundTrip(t *testing.T) {
 
 	payload := strings.Repeat("0123456789abcdef", 4096)
 	single := Record{ID: "id", Project: "demo", Session: "s", Changes: []Change{{Path: "/memory/s/a", Kind: KindWrite, Data: payload}}}
-	one, err := single.Encode()
-	require.NoError(t, err)
 	for _, name := range []string{"b", "c", "d"} {
 		single.Changes = append(single.Changes, Change{Path: "/memory/s/" + name, Kind: KindWrite, Data: payload})
 	}
-	four, err := single.Encode()
+	frame, err = single.Encode()
 	require.NoError(t, err)
-	require.Less(t, len(four), 2*len(one))
+	decoder, err := zstd.NewReader(nil)
+	require.NoError(t, err)
+	defer decoder.Close()
+	body, err := decoder.DecodeAll(frame, nil)
+	require.NoError(t, err)
+	var wire wireRecord
+	require.NoError(t, json.Unmarshal(body, &wire))
+	require.Equal(t, limited[[]byte]{[]byte(payload)}, wire.Data)
+	require.Len(t, wire.Changes, 4)
+	for _, change := range wire.Changes {
+		require.Zero(t, change.Data)
+	}
 }
 
-// TestDecodeRejectsDamage fails closed on every truncation and bit flip.
+// TestDecodeRejectsDamage fails closed on every truncation, on a changed checksum,
+// and on one flipped bit in each byte, unless the decoded record is unchanged.
 func TestDecodeRejectsDamage(t *testing.T) {
 	frame, err := testRecord().Encode()
 	require.NoError(t, err)
@@ -50,6 +60,10 @@ func TestDecodeRejectsDamage(t *testing.T) {
 		_, err = Decode(frame[:size], "demo")
 		require.Errorf(t, err, "truncated to %d bytes", size)
 	}
+	checksum := append([]byte(nil), frame...)
+	checksum[len(checksum)-1] ^= 1
+	_, err = Decode(checksum, "demo")
+	require.Error(t, err, "only the checksum was changed")
 	for index := range frame {
 		damaged := append([]byte(nil), frame...)
 		damaged[index] ^= 0x10

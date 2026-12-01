@@ -13,7 +13,12 @@ import (
 	"time"
 
 	"github.com/Laisky/errors/v2"
+
+	memorystorage "github.com/Laisky/go-utils/v6/agents/memory/storage"
 )
+
+// errLocksUnsupported marks a failure to lock because locks do not exist here.
+var errLocksUnsupported = errors.New("file locks are not supported here")
 
 const (
 	// controlRoot holds locks and journals. "@" is not valid in a project name,
@@ -101,6 +106,9 @@ func (engine *Engine) lockScope(ctx context.Context, project, key string) (held 
 	for index, name := range names {
 		exclusive := index == len(names)-1
 		if err = engine.lockFile(ctx, held, name, exclusive); err != nil {
+			if errors.Is(err, errLocksUnsupported) {
+				err = engine.withoutLocks(held.dir, err)
+			}
 			return held, err
 		}
 	}
@@ -134,6 +142,9 @@ func (engine *Engine) lockFile(ctx context.Context, held *scope, name string, ex
 			return errors.Wrap(err, "wait for memory lock")
 		}
 		locked, lockErr := tryLock(file, exclusive)
+		if errors.Is(lockErr, stdErrors.ErrUnsupported) {
+			return errors.Join(errors.WithStack(errLocksUnsupported), lockErr)
+		}
 		if lockErr != nil {
 			return lockErr
 		}
@@ -147,6 +158,17 @@ func (engine *Engine) lockFile(ctx context.Context, held *scope, name string, ex
 		case <-timer.C:
 		}
 	}
+}
+
+// withoutLocks returns the error for a platform or filesystem without suitable
+// locks. A journal in the project shows that transactions were used where locks
+// work. Falling back to independent writes could then damage committed data.
+func (engine *Engine) withoutLocks(dir string, cause error) error {
+	names, err := engine.journals(dir)
+	if err != nil || len(names) > 0 {
+		return errors.Wrap(errors.Join(cause, err), "a pending memory transaction needs file locks")
+	}
+	return errors.Join(errors.WithStack(memorystorage.ErrTransactionsUnsupported), cause)
 }
 
 // release drops the locks in reverse order. Closing a file always ends its lock,
@@ -181,8 +203,8 @@ func (engine *Engine) lockMutation(ctx context.Context, project, storagePath str
 		key = sessionKey(session)
 	}
 	held, err := engine.lockScope(ctx, project, key)
-	if errors.Is(err, stdErrors.ErrUnsupported) {
-		return func() {}, nil // Transactions cannot run on this platform either.
+	if errors.Is(err, memorystorage.ErrTransactionsUnsupported) {
+		return func() {}, nil // Transactions cannot run here either.
 	}
 	if err != nil {
 		return nil, errors.Wrap(err, "coordinate memory storage write")

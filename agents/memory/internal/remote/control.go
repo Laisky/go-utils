@@ -40,7 +40,7 @@ type control struct {
 
 	// minBytes is the smallest size to store. A compressed journal can be smaller
 	// than one of its changes. Padding makes the commit request at least as large
-	// as each change, so a server with a limit for one write refuses the
+	// as each required change, so a server with a limit for one write refuses the
 	// transaction before the commit point, instead of refusing a change after it.
 	minBytes int
 }
@@ -107,5 +107,6 @@ func (current control) next(state string) control {
 
 // leaseDuration returns the owner's declared lease, bounded against bad values.
 func (current control) leaseDuration() time.Duration {
-	return min(max(time.Duration(current.LeaseMS)*time.Millisecond, time.Millisecond), maxLease)
+	// Clamp before converting, because a large value would overflow.
+	return time.Duration(min(max(current.LeaseMS, 1), maxLease.Milliseconds())) * time.Millisecond
 }

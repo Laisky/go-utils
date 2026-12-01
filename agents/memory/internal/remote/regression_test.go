@@ -73,8 +73,9 @@ func TestCreatingAppendKeepsForeignAppend(t *testing.T) {
 // versionlessCaller applies matching writes but returns no version, as a server
 // that predates versions does in a mixed deployment.
 type versionlessCaller struct {
-	server *fileiotest.Server
-	match  string
+	server   *fileiotest.Server
+	match    string
+	stripped *int
 }
 
 // CallTool drops the result of matching writes.
@@ -84,6 +85,7 @@ func (caller versionlessCaller) CallTool(ctx context.Context, tool string, args,
 		return errors.WithStack(err)
 	}
 	if tool == "file_write" && strings.Contains(string(encoded), caller.match) {
+		*caller.stripped++
 		return caller.server.CallTool(ctx, tool, args, nil)
 	}
 	return caller.server.CallTool(ctx, tool, args, out)
@@ -91,12 +93,13 @@ func (caller versionlessCaller) CallTool(ctx context.Context, tool string, args,
 
 // TestCommitWithoutVersionIsResolved never reports an applied commit as aborted.
 func TestCommitWithoutVersionIsResolved(t *testing.T) {
-	server := seedServer(t)
+	server, stripped := seedServer(t), 0
 	store, err := files.NewMCPStorage(files.MCPStorageConfig{
-		Caller: versionlessCaller{server: server, match: `\"state\":\"committed\"`},
+		Caller: versionlessCaller{server: server, match: `\"state\":\"committed\"`, stripped: &stripped},
 	})
 	require.NoError(t, err)
 	require.NoError(t, transfer(t.Context(), New(store, fastOptions), "one"))
+	require.Equal(t, 1, stripped, "the commit response must have lost its version")
 	requireTransfers(t, server, "zero", "one")
 }
 
@@ -136,7 +139,9 @@ func TestStalledServerReturnsSoonAfterDeadline(t *testing.T) {
 	err := transfer(ctx, newClient(t, server, fastOptions, nil), "one")
 	_, published := storage.PublishedCommit(err)
 	require.True(t, published)
-	require.Less(t, time.Since(started), cleanupTimeout/2)
+	// The documented limit is three seconds. Do not derive this from the constant,
+	// or the test could not detect a change. The rest allows for a busy machine.
+	require.Less(t, time.Since(started), 15*time.Second)
 	committed.Store(false)
 	server.Fault = nil
 	require.NoError(t, transfer(t.Context(), newClient(t, server, fastOptions, nil), "one"))

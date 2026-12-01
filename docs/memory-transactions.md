@@ -13,7 +13,7 @@ consistency model. Applications need no new constructor, option or storage root.
 | Custom storage implementing `storage.TransactionalEngine` or `files.VersionedStorage`, including its owner method | Transactions |
 | A type that embeds one of the backends above, for example to encrypt content | The previous independent writes through that type's own methods, and one warning in the log. See [wrappers](#wrappers). |
 | Other custom storage, or a FileIO server without file versions | The previous independent writes, and one warning per storage type in the log |
-| `local.NewEngine` on AIX, Solaris, Plan 9, js or wasip1 | Memory operations return an error, because there is no suitable file lock. Other file operations work as before. |
+| `local.NewEngine` without suitable file locks: on AIX, Solaris, Plan 9, js or wasip1, or on a filesystem that does not support them | The previous independent writes, and one warning. If a committed transaction is pending, memory operations return an error instead. |
 
 Storage that keeps independent writes also keeps the previous risk: after a
 partial failure, a lost response or a concurrent call, events can be duplicated
@@ -64,10 +64,12 @@ Maintenance commits each stage separately, so a failed archive cannot undo the
 removal of expired facts. Archiving uses two transactions: the second one reads
 the stored archive back before it deletes the raw shard.
 
-Two things never fail an operation. Metrics commit together with the operation
-but are skipped if they cannot be written. Search only adds recall hints, so a
-search outage costs only those results. Failures on any other state abort the
-transaction.
+Two things never fail an operation. Metrics, and a rebuilt fact index, commit
+together with the operation but are skipped if they cannot be written. If a
+custom transaction view has no `WriteOptional`, metrics are written in a separate
+transaction afterwards, so a crash between the two can lose them. Search only
+adds recall hints, so a search outage costs only those results. Failures on any
+other state abort the transaction.
 
 `AfterTurn` recognizes a repeated turn only while its ID is among the latest
 `Config.MaxProcessedTurns`. Model calls can be repeated, for example when two
@@ -97,16 +99,19 @@ storage root, a name that cannot be a project.
 2. Before committing, it checks that every target can be written.
 3. It writes the changes to a journal, flushes it, renames it into place and
    flushes the directories. **This is the commit point.**
-4. It changes the files in place, flushes them, removes the journal and flushes
-   its removal, all before releasing the lock.
+4. It changes the files in place and flushes them. Then it overwrites the start
+   of the journal with a mark, flushes that, and removes the journal, all before
+   releasing the lock.
 
 Recovery writes the journal again before using it, and rewrites every byte of
 the changed files. After a failed `fsync`, the operating system can report later
 flushes as successful even though data was lost, so neither the journal nor a
 file that merely looks complete can be trusted.
 
-If flushing the removal fails, the journal is put back before the lock is
-released, so it must be retired before anything else can change.
+The mark is durable without a directory flush. If a power failure undoes the
+removal, the journal that reappears is already marked and is not applied again.
+If the mark cannot be flushed, the journal stays, and the session returns the
+error in every process until an operation succeeds in marking it.
 
 Ordinary `Write` and `Delete` calls below `/memory` take the same locks and
 finish a pending journal first. Ordinary reads finish one in their session, and
@@ -118,7 +123,8 @@ Limits:
 
 - A lock wait ends with the caller's context, or after 30 seconds. A transaction
   callback must not change the same session through the original engine.
-- One transaction can change 16,384 files and stage 64 MiB. It cannot delete a
+- One transaction can change 16,384 files and stage 64 MiB, plus 1 MiB of
+  optional content. It cannot delete a
   directory, use one path as both a file and a directory, or change one file
   through two names, such as hard links. Overwriting part of a file reads all of
   it, within `Limits.MaxReadBytes`.
@@ -150,7 +156,10 @@ is conditional on its version:
    taken over can no longer commit.
 3. It changes each file on condition of that file's version before the
    transaction, then releases the session. Any client can finish this step, and
-   competing clients still apply each change once.
+   competing clients still apply each change once. Because of this condition, an
+   append that was applied starts exactly where the file ended before. Only that
+   position shows whether it was applied. If another program has changed the
+   file, the append's new position is first saved in the control file.
 
 Other clients take over an unfinished commit after one second. They take over a
 lease after seeing it unchanged for its whole duration (15 seconds) on their own
@@ -185,7 +194,11 @@ Limits:
   data.
 - Unconditional writes by other programs do not take part. If one changes a file
   during a commit, appended data from both is kept and the changed file is not
-  deleted, but a complete replacement wins. Do not edit memory files directly.
+  deleted, but a complete replacement wins. There are two exceptions. If the other
+  program writes exactly the same text at exactly the expected position, only one
+  copy is kept. If it rewrites the file after an append was applied but before
+  that was confirmed, the append can be added again. Do not edit memory files
+  directly.
 - One race cannot be excluded with single-file conditions. A request to create a
   file could be delayed until a later transaction has deleted that same file, and
   would then recreate it. Memory only deletes daily or weekly shards after
@@ -200,9 +213,10 @@ uses the version that is current when it is sent. Recursive deletion removes one
 file at a time and is not atomic. Each call deletes a file at most once, at the
 version it first saw. If the file changes meanwhile, it is kept and the call
 returns `files.ErrVersionConflict`. This also protects a shared `@DEFAULT` file
-that becomes visible when a project's own file is deleted. An append or delete
-whose response was lost returns `files.ErrOutcomeUnknown` if its result cannot be
-proven. Finding the same text in the file does not prove that an append
+that becomes visible when a project's own file is deleted. A change whose
+response was lost returns `files.ErrOutcomeUnknown` if its result cannot be
+proven. A request to create a file is not sent again after that, because another
+client could have deleted the file in the meantime. Finding the same text in the file does not prove that an append
 succeeded. Requests to older servers are unchanged.
 
 ## Upgrade and rollback

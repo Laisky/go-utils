@@ -81,7 +81,9 @@
       "TestEmbeddingWrappersAreNotBypassed",
       "TestOversizedTurnDoesNotBlockSession",
       "TestFullLogDoesNotBlockSession",
-      "TestServerDowngradeNeverFallsBack"
+      "TestServerDowngradeNeverFallsBack",
+      "TestEvictedTurnDoesNotBlockSession",
+      "TestUnsupportedLocksKeepPreviousBehavior"
     ]
   },
   {
@@ -93,7 +95,9 @@
       "TestMCPVersionedLostAcknowledgement",
       "TestMCPVersionedOperations",
       "TestMCPDeleteKeepsSharedDefaults",
-      "TestMCPIdenticalAppendIsNotProof"
+      "TestMCPIdenticalAppendIsNotProof",
+      "TestMCPWriteKeepsUnknownOutcome",
+      "TestMCPLostCreateIsNotRepeated"
     ]
   },
   {
@@ -103,7 +107,8 @@
       "TestDecodeRejectsDamage",
       "TestDecodeRejectsForeignRecords",
       "TestValidateSession",
-      "TestDecodeMemoryIsBounded"
+      "TestDecodeMemoryIsBounded",
+      "TestDecodeStopsAtEntryLimit"
     ]
   },
   {
@@ -120,7 +125,14 @@
       "TestUnversionedServerIsRejectedBeforeWork",
       "TestAppendAfterForeignTruncateIsAppliedOnce",
       "TestLargeContentIsCompared",
-      "TestConflictingShapeIsRejected"
+      "TestConflictingShapeIsRejected",
+      "TestInvalidOverwriteIsRejected",
+      "TestOptionalChangesCannotBlockCommit",
+      "TestForeignTextIsNotOurAppend",
+      "TestRebasedAppendIsAppliedOnce",
+      "TestUnsentRenewalDoesNotExtendLease",
+      "TestFencedCommitIsADefiniteAbort",
+      "TestMovedAppendSurvivesClientDeath"
     ]
   },
   {
@@ -137,7 +149,9 @@
       "TestDamagedJournalFailsClosed",
       "TestFileDirectoryConflictIsRejected",
       "TestProjectWideReadsFinishPendingCommits",
-      "TestFailedJournalRemovalIsRetried"
+      "TestFailedJournalRetirementBlocksSession",
+      "TestOptionalChangesNeverFail",
+      "TestMissingLocks"
     ]
   }
 ]

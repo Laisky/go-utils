@@ -225,6 +225,9 @@ func (s *Server) read(in arguments) (any, error) {
 		}
 		return nil, reject("NOT_FOUND", "file not found")
 	}
+	if in.Offset < 0 {
+		return nil, reject("INVALID_OFFSET", "offset must be >= 0")
+	}
 	result := map[string]any{"content": "", "content_encoding": "utf-8"}
 	s.addVersion(result, file)
 	size := int64(len(file.content))
@@ -269,7 +272,7 @@ func (s *Server) write(in arguments) (any, error) {
 	case "TRUNCATE":
 		body = in.Content
 	case "OVERWRITE":
-		if in.Offset > int64(len(before)) {
+		if in.Offset < 0 || in.Offset > int64(len(before)) {
 			return nil, reject("INVALID_OFFSET", "offset beyond eof")
 		}
 		body = before[:in.Offset] + in.Content
@@ -382,6 +385,12 @@ func (s *Server) search(in arguments) any {
 			chunks = append(chunks, map[string]any{"file_path": filePath, "chunk_content": file.content})
 		}
 	}
+	sort.Slice(chunks, func(i, j int) bool {
+		return fmt.Sprint(chunks[i]["file_path"]) < fmt.Sprint(chunks[j]["file_path"])
+	})
+	if in.Limit > 0 && len(chunks) > in.Limit {
+		chunks = chunks[:in.Limit]
+	}
 	return map[string]any{"chunks": chunks}
 }
 
@@ -417,12 +426,12 @@ func parentOf(path string) string {
 
 // reject returns a definite, non-retryable tool rejection.
 func reject(code files.ErrorCode, message string) error {
-	return &files.ToolError{Code: code, Message: message}
+	return errors.WithStack(&files.ToolError{Code: code, Message: message})
 }
 
 // LostAcknowledgement is a retryable tool error whose outcome is unknown.
 func LostAcknowledgement() error {
-	return &files.ToolError{
+	return errors.WithStack(&files.ToolError{
 		Code: files.ErrorCodeSearchBackendError, Message: "injected internal error", Retryable: true,
-	}
+	})
 }

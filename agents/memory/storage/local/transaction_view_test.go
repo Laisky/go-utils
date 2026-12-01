@@ -33,17 +33,18 @@ func TestViewMatchesOrdinaryOperations(t *testing.T) {
 					case 0, 1:
 						body, offset := strings.Repeat(string(rune('a'+random.IntN(26))), random.IntN(6)), int64(random.IntN(8))
 						mode := modes[random.IntN(len(modes))]
+						before, err := direct.Stat(ctx, txnProject, target)
+						require.NoError(t, err)
 						want := direct.Write(ctx, txnProject, target, body, mode, offset)
 						got := view.Write(ctx, txnProject, target, body, mode, offset)
 						require.Equal(t, want == nil, got == nil, where)
-						if want != nil && mode == memorystorage.WriteModeOverwrite {
+						if want != nil && !before.Exists {
 							// The direct engine creates an empty file before it rejects an
-							// out-of-range offset. Failing without effects is intended here.
+							// out-of-range offset. The view must fail without any effect.
+							require.NoError(t, direct.Delete(ctx, txnProject, target, false))
 							info, err := view.Stat(ctx, txnProject, target)
 							require.NoError(t, err)
-							if !info.Exists {
-								require.NoError(t, direct.Delete(ctx, txnProject, target, false))
-							}
+							require.False(t, info.Exists, where)
 						}
 					case 2:
 						require.NoError(t, direct.Delete(ctx, txnProject, target, false), where)

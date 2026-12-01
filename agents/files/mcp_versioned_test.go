@@ -90,9 +90,9 @@ func TestMCPVersionProbe(t *testing.T) {
 	require.Empty(t, server.Snapshot("demo", "/"))
 }
 
-// TestMCPVersionedLostAcknowledgement requires exactly one effect per logical
-// mutation when an applied request's response is lost, and an explicit unknown
-// outcome when another client's change hides whether an append was applied.
+// TestMCPVersionedLostAcknowledgement loses the response of an applied request.
+// An append is never repeated and its result stays unknown. A replacement may be
+// repeated and leaves the requested content. A delete removes only its file.
 func TestMCPVersionedLostAcknowledgement(t *testing.T) {
 	ctx := context.Background()
 	for _, tool := range []string{"append", "truncate", "delete"} {
@@ -315,4 +315,68 @@ func TestMCPDeleteKeepsConcurrentChange(t *testing.T) {
 	}
 	require.ErrorIs(t, storage.Delete(ctx, "demo", "/a", false), files.ErrVersionConflict)
 	require.Equal(t, map[string]string{"/a": "new"}, server.Snapshot("demo", "/"))
+}
+
+// TestMCPWriteKeepsUnknownOutcome reports that an earlier attempt may have been
+// applied, even if a later attempt is definitely rejected or the context ends.
+func TestMCPWriteKeepsUnknownOutcome(t *testing.T) {
+	for _, reason := range []string{"rejected", "canceled"} {
+		t.Run(reason, func(t *testing.T) {
+			storage, server := newVersionedStorage(t)
+			require.NoError(t, storage.Write(context.Background(), "demo", "/a", "old", files.WriteModeTruncate, 0))
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			lost := false
+			server.Fault = func(_ context.Context, call fileiotest.Call) error {
+				switch {
+				case call.Applied && call.Tool == "file_write" && !lost:
+					lost = true
+					return errors.New("injected connection loss")
+				case call.Applied && call.Tool == "file_stat" && lost && reason == "canceled":
+					cancel() // The next attempt is never sent.
+				case !call.Applied && call.Tool == "file_write" && lost:
+					return &files.ToolError{Code: files.ErrorCodeQuotaExceeded, Message: "quota exceeded"}
+				}
+				return nil
+			}
+			err := storage.Write(ctx, "demo", "/a", "new", files.WriteModeTruncate, 0)
+			require.Error(t, err)
+			require.ErrorIs(t, err, files.ErrOutcomeUnknown)
+			require.Equal(t, map[string]string{"/a": "new"}, server.Snapshot("demo", "/"))
+		})
+	}
+}
+
+// TestMCPLostCreateIsNotRepeated does not recreate a file that another client
+// deleted after the first attempt had created it.
+func TestMCPLostCreateIsNotRepeated(t *testing.T) {
+	ctx := context.Background()
+	storage, server := newVersionedStorage(t)
+	other, err := files.NewMCPStorage(files.MCPStorageConfig{Caller: server})
+	require.NoError(t, err)
+	lost := false
+	server.Fault = func(ctx context.Context, call fileiotest.Call) error {
+		if lost || !call.Applied || call.Tool != "file_write" {
+			return nil
+		}
+		lost = true
+		if err := other.Delete(ctx, "demo", "/a", false); err != nil {
+			return err
+		}
+		return fileiotest.LostAcknowledgement()
+	}
+	_, err = storage.WriteVersion(ctx, "demo", "/a", "x", files.WriteModeAppend, 0, "")
+	require.ErrorIs(t, err, files.ErrOutcomeUnknown)
+	require.Empty(t, server.Snapshot("demo", "/"))
+}
+
+// TestMCPDeleteDeepTree deletes files below the deepest level of one listing.
+func TestMCPDeleteDeepTree(t *testing.T) {
+	ctx := context.Background()
+	storage, server := newVersionedStorage(t)
+	for _, depth := range []int{1, 31, 32, 33, 70} {
+		require.NoError(t, storage.Write(ctx, "demo", "/dir"+strings.Repeat("/d", depth)+"/f", "x", files.WriteModeTruncate, 0))
+	}
+	require.NoError(t, storage.Delete(ctx, "demo", "/dir", true))
+	require.Empty(t, server.Snapshot("demo", "/"))
 }

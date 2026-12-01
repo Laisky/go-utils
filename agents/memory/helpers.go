@@ -156,7 +156,12 @@ func memoryRecallQuery(items []ResponseItem) string {
 func memoryRankingQuery(items []ResponseItem, head string) string {
 	chunks := make([]string, 0, 8)
 	remaining := memorySearchQueryLimit
+	// Blank text must not use up the sample, but inspecting it is bounded as well.
+	blank := 16 * memorySearchQueryLimit
 	appendTail := func(text string) {
+		inspected := text[len(text)-min(blank, len(text)):]
+		trimmed := len(inspected) - len(strings.TrimRightFunc(inspected, unicode.IsSpace))
+		blank, text = blank-trimmed, text[:len(text)-trimmed]
 		if remaining == 0 {
 			return
 		}

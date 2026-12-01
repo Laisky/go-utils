@@ -2,10 +2,14 @@ package memory
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"time"
 
 	"github.com/Laisky/errors/v2"
+	"github.com/Laisky/zap"
+
+	"github.com/Laisky/go-utils/v6/log"
 )
 
 // errSnapshotTaken discards a transaction that was only needed to read a
@@ -21,24 +25,28 @@ type turnExtraction struct {
 
 // extractTurnFacts calls the configured heuristic on a consistent snapshot that
 // is released first, so a slow model call does not block the session. It returns
-// nil if the turn is already persisted, or if storage has no transactions; then
-// persistence calls the heuristic itself, as it always has. A heuristic failure
-// leaves only rule-based facts.
+// nil only if storage has no transactions; then persistence calls the heuristic
+// itself, as it always has. If the turn is already persisted, the result is empty
+// and the heuristic is not called, not even if the turn's ID is removed before
+// persistence. A heuristic failure leaves only rule-based facts.
 func (engine *StandardEngine) extractTurnFacts(
 	ctx context.Context, in AfterTurnInput, conversation normalizedConversation,
 ) (*turnExtraction, error) {
 	var extraction *turnExtraction
-	var input HeuristicFactInput
+	var input *HeuristicFactInput
+	snapshot := false // The callback finished; its transaction is then discarded.
 	err := engine.atomically(ctx, in.Project, in.SessionID, func(bound *StandardEngine) error {
 		if !bound.inTransaction() {
 			return nil
 		}
+		extraction = &turnExtraction{}
 		meta, err := bound.loadMeta(ctx, in.Project, in.SessionID)
 		if err != nil {
 			return errors.Wrap(err, "load meta")
 		}
 		if contains(meta.ProcessedTurnIDs, in.TurnID) {
-			return nil
+			snapshot = true
+			return errSnapshotTaken
 		}
 		items, _, err := bound.resolvePersistInputItems(ctx, in, conversation)
 		if err != nil {
@@ -48,8 +56,8 @@ func (engine *StandardEngine) extractTurnFacts(
 		if err != nil {
 			return errors.Wrap(err, "load active facts index")
 		}
-		extraction = &turnExtraction{facts: index.Facts}
-		input = HeuristicFactInput{
+		extraction.facts = index.Facts
+		input = &HeuristicFactInput{
 			TurnID: in.TurnID, UserID: in.UserID, InputItems: items,
 			NowRFC3339:    engine.conf.TimeNow().UTC().Format(time.RFC3339),
 			ExistingFacts: make([]MemoryFact, 0, len(index.Facts)),
@@ -57,14 +65,23 @@ func (engine *StandardEngine) extractTurnFacts(
 		for _, fact := range index.Facts {
 			input.ExistingFacts = append(input.ExistingFacts, fact)
 		}
+		snapshot = true
 		return errSnapshotTaken
 	})
-	if extraction == nil {
+	if extraction == nil || !snapshot {
 		return nil, err
 	}
-	if result, heuristicErr := engine.heuristic.ExtractAndMergeFacts(ctx, input); heuristicErr == nil {
-		extraction.result = result
+	if input == nil {
+		return extraction, nil
 	}
+	result, err := engine.heuristic.ExtractAndMergeFacts(ctx, *input)
+	if err != nil {
+		// A custom heuristic's error could contain its input, so only log its type.
+		log.Shared.Debug("memory continues with rule-based facts only",
+			zap.String("error_type", fmt.Sprintf("%T", errors.Cause(err))))
+		return extraction, nil
+	}
+	extraction.result = result
 	return extraction, nil
 }
 

@@ -26,7 +26,8 @@ type Options struct {
 	Session string
 	// ReadOnly, when set, is returned by every attempted mutation.
 	ReadOnly error
-	// CheckContent optionally rejects content the backend cannot store exactly.
+	// CheckContent optionally rejects content the backend cannot store exactly. It
+	// receives appended content, and the complete result of any other write.
 	CheckContent func(content string) error
 }
 
@@ -38,14 +39,16 @@ type Options struct {
 // committed data and omits results from files the transaction changed. A mutation
 // must target a file inside the session. Directories cannot be deleted, and one
 // transaction cannot use a path both as a file and as a directory. Overwriting
-// part of a file reads all of it, within the backend's read limit.
+// part of a file reads all of it, within the backend's read limit. A List depth or
+// limit below one selects 8 levels or 1000 entries for every backend.
 type View struct {
 	base files.Storage
 	opts Options
 
 	mu     sync.Mutex
 	closed bool
-	bytes  int
+	// bytes counts staged content of required (false) and optional (true) files.
+	bytes  map[bool]int
 	stats  map[string]files.FileInfo
 	staged map[string]*stagedFile
 	order  []string
@@ -70,7 +73,7 @@ var _ files.Storage = (*View)(nil)
 // NewView creates an empty view above base.
 func NewView(base files.Storage, opts Options) *View {
 	return &View{
-		base: base, opts: opts,
+		base: base, opts: opts, bytes: map[bool]int{},
 		stats:   map[string]files.FileInfo{},
 		staged:  map[string]*stagedFile{},
 		parents: map[string]struct{}{},
@@ -184,11 +187,6 @@ func (view *View) write(ctx context.Context,
 	if offset < 0 {
 		return errors.New("offset must be >= 0")
 	}
-	if view.opts.CheckContent != nil {
-		if err = view.opts.CheckContent(content); err != nil {
-			return errors.Wrap(err, "check staged content")
-		}
-	}
 	if !file.exists {
 		// Appending to a file that never existed stays an append, so it can be
 		// combined with one by a client outside the protocol.
@@ -216,13 +214,28 @@ func (view *View) write(ctx context.Context,
 	default:
 		return errors.Errorf("unsupported write mode `%s`", mode)
 	}
-	total := view.bytes + len(data)
-	if previous := view.staged[target]; previous != nil {
-		total -= len(previous.data)
-		optional = optional && previous.optional
+	if view.opts.CheckContent != nil {
+		checked := content
+		if mode != files.WriteModeAppend {
+			checked = string(data) // Overwriting part of a character can break it.
+		}
+		if err = view.opts.CheckContent(checked); err != nil {
+			return errors.Wrap(err, "check staged content")
+		}
 	}
-	if total > MaxBytes {
-		return errors.Wrapf(files.ErrStorageBudgetExceeded, "transaction exceeds %d staged bytes", MaxBytes)
+	replaced := 0
+	if previous := view.staged[target]; previous != nil {
+		optional = optional && previous.optional
+		if optional == previous.optional {
+			replaced = len(previous.data)
+		}
+	}
+	limit := MaxBytes
+	if optional {
+		limit = maxOptionalBytes
+	}
+	if view.bytes[optional]-replaced+len(data) > limit {
+		return errors.Wrapf(files.ErrStorageBudgetExceeded, "transaction exceeds %d staged bytes", limit)
 	}
 	file.exists, file.tail, file.data, file.optional = true, tail, data, optional
 	view.stage(target, file)
@@ -286,7 +299,14 @@ func (view *View) List(
 	if limit <= 0 {
 		limit = defaultListLimit
 	}
-	entries, more, err := view.base.List(ctx, project, root, depth, limit)
+	prefix, deleted := strings.TrimSuffix(root, "/")+"/", 0
+	for target, file := range view.staged {
+		if !file.exists && file.baseExists && strings.HasPrefix(target, prefix) {
+			deleted++
+		}
+	}
+	// Staged deletions must not use up the caller's limit.
+	entries, more, err := view.base.List(ctx, project, root, depth, limit+deleted)
 	if err != nil || len(view.staged) == 0 {
 		return entries, more, err
 	}
@@ -294,7 +314,6 @@ func (view *View) List(
 	for _, entry := range entries {
 		merged[entry.Path] = entry
 	}
-	prefix := strings.TrimSuffix(root, "/") + "/"
 	for target, file := range view.staged {
 		relative, inside := strings.CutPrefix(target, prefix)
 		if !inside {
@@ -450,7 +469,7 @@ func (view *View) stat(ctx context.Context, target string) (files.FileInfo, erro
 // stage records a validated state and its size.
 func (view *View) stage(target string, file stagedFile) {
 	if previous := view.staged[target]; previous != nil {
-		view.bytes -= len(previous.data)
+		view.bytes[previous.optional] -= len(previous.data)
 	} else {
 		view.order = append(view.order, target)
 		for parent := path.Dir(target); parent != "/"; parent = path.Dir(parent) {
@@ -458,7 +477,7 @@ func (view *View) stage(target string, file stagedFile) {
 		}
 	}
 	file.updatedAt = time.Now().UTC().Format(time.RFC3339)
-	view.bytes += len(file.data)
+	view.bytes[file.optional] += len(file.data)
 	view.staged[target] = &file
 }
 

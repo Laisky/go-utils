@@ -144,6 +144,7 @@ func TestEveryLostAcknowledgement(t *testing.T) {
 				break
 			}
 			require.NoErrorf(t, err, "a single lost response must be resolved (call %d, applied %t)", at, applied)
+			requireTransfers(t, server, "zero", "one") // Before a retry could hide a missing commit.
 			require.NoError(t, transfer(t.Context(), newClient(t, server, fastOptions, nil), "one"))
 			requireTransfers(t, server, "zero", "one")
 			require.Equal(t, stateIdle, controlState(t, server).State)
@@ -159,6 +160,7 @@ func TestEveryClientDeath(t *testing.T) {
 		sawNone, sawAll := false, false
 		for at := 1; ; at++ {
 			server := seedServer(t)
+			seeded := server.Snapshot(testProject, testRoot)
 			calls := 0
 			dead := false
 			dying := newClient(t, server, fastOptions, func(string) error {
@@ -207,7 +209,7 @@ func TestEveryClientDeath(t *testing.T) {
 			} else {
 				sawNone = true
 				require.Error(t, err, "an uncommitted transaction must not report success")
-				require.Equal(t, "obsolete", server.Snapshot(testProject, testRoot)[testRoot+"old"])
+				require.Equal(t, seeded, server.Snapshot(testProject, testRoot))
 				require.NoError(t, survivor.Delete(ctx, testProject, testRoot+"old", false))
 			}
 			require.NoError(t, transfer(ctx, newClient(t, server, fastOptions, nil), "one"))
@@ -499,7 +501,7 @@ func TestDefiniteRejectionAborts(t *testing.T) {
 // finished transactions no longer covers the time since the lease was taken.
 func TestPrunedOutcomeStaysUnknown(t *testing.T) {
 	ctx := t.Context()
-	for _, commits := range []int64{completedWindow - 1, completedWindow} {
+	for _, commits := range []int64{completedWindow, completedWindow + 1} {
 		server := seedServer(t)
 		engine := newClient(t, server, fastOptions, nil)
 		held, err := engine.acquire(ctx, session{project: testProject, name: testSession, path: "/.memory-txn/pruned.json"})
@@ -509,11 +511,12 @@ func TestPrunedOutcomeStaysUnknown(t *testing.T) {
 		_, err = engine.writeControl(ctx, held.session, &moved, held.version)
 		require.NoError(t, err)
 		_, _, err = engine.resolve(ctx, held, "missing", files.ErrOutcomeUnknown)
-		if commits < completedWindow {
-			require.Error(t, err)
-			require.NotErrorIs(t, err, ErrLeaseLost, "the cause was not a definite conflict")
+		if commits <= completedWindow {
+			require.ErrorIs(t, err, ErrLeaseLost, "the window proves that nothing was committed")
+			require.NotErrorIs(t, err, files.ErrOutcomeUnknown)
 		} else {
 			require.ErrorIs(t, err, files.ErrOutcomeUnknown)
+			require.NotErrorIs(t, err, ErrLeaseLost)
 		}
 	}
 }
@@ -540,6 +543,7 @@ func TestUnversionedServerIsRejectedBeforeWork(t *testing.T) {
 	err := newClient(t, server, fastOptions, nil).Transaction(t.Context(), testProject, testSession,
 		func(storage.Engine) error { called = true; return nil })
 	require.ErrorIs(t, err, files.ErrVersioningUnsupported)
+	require.ErrorIs(t, err, storage.ErrTransactionsUnsupported)
 	require.False(t, called)
 	require.Empty(t, server.Snapshot(testProject, "/"))
 }

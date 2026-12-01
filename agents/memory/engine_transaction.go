@@ -75,8 +75,9 @@ func (engine *StandardEngine) inTransaction() bool {
 
 // atomically runs fn as one transaction on an engine bound to its view, joining
 // an active transaction. Storage without transactions runs fn directly, as it
-// always has. That includes a server without file versions, which is detected
-// before fn is called; a transaction that has started never falls back.
+// always has. That includes a server without file versions and a place without
+// file locks, which are detected before fn is called; a transaction that has
+// started never falls back.
 func (engine *StandardEngine) atomically(
 	ctx context.Context, project, sessionID string, fn func(*StandardEngine) error,
 ) error {
@@ -112,8 +113,9 @@ func (engine *StandardEngine) atomically(
 		metrics = storage.metrics
 		return nil
 	})
-	if !started && errors.Is(err, files.ErrVersioningUnsupported) {
-		warnNotTransactional(engine.storage, "upgrade the FileIO server to one that enforces file versions")
+	if !started && errors.Is(err, storageengine.ErrTransactionsUnsupported) {
+		warnNotTransactional(engine.storage, "use a filesystem and platform with file locks, "+
+			"or a FileIO server that enforces file versions")
 		return fn(engine)
 	}
 	if err != nil {
@@ -266,7 +268,7 @@ func (engine *StandardEngine) persistOptionalMetrics(
 	const timeout = 250 * time.Millisecond
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	_ = backend.Transaction(ctx, project, sessionID, func(view storageengine.Engine) error {
+	err := backend.Transaction(ctx, project, sessionID, func(view storageengine.Engine) error {
 		bound := *engine
 		bound.storage = view
 		if len(work.update) == 0 {
@@ -278,4 +280,7 @@ func (engine *StandardEngine) persistOptionalMetrics(
 			}
 		})
 	})
+	if err != nil {
+		log.Shared.Debug("memory metrics were not stored", zap.Error(err))
+	}
 }

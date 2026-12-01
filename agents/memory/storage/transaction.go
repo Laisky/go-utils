@@ -1,6 +1,14 @@
 package storage
 
-import "context"
+import (
+	"context"
+
+	"github.com/Laisky/errors/v2"
+)
+
+// ErrTransactionsUnsupported reports that storage has proved that it cannot
+// provide transactions here, for example because no suitable file lock exists.
+var ErrTransactionsUnsupported = errors.New("storage does not support transactions here")
 
 // TransactionalEngine provides durable serializable transactions for memory
 // lifecycle operations. Transaction must serialize all operations on the same
@@ -10,9 +18,10 @@ import "context"
 // Callers may only change files below /memory/<sessionID> through it.
 //
 // A backend that finds that it cannot provide transactions must return
-// files.ErrVersioningUnsupported before calling fn. Memory engines then use its
-// ordinary operations. They never do so after fn was called. A view may also
-// implement WriteOptional(ctx, project, path, content) error to stage telemetry
+// ErrTransactionsUnsupported before calling fn. Memory engines then use its
+// ordinary operations and log a warning. They never do so after fn was called. It
+// must not return this error while a committed transaction is pending. A view may
+// also implement WriteOptional(ctx, project, path, content) error to stage telemetry
 // that commits with the transaction but cannot fail it.
 //
 // A nil callback result commits every mutation atomically and durably. An error,

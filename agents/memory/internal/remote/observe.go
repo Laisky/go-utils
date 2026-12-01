@@ -2,7 +2,6 @@ package remote
 
 import (
 	"context"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/Laisky/errors/v2"
@@ -15,47 +14,44 @@ import (
 // larger than the largest response that a client accepts.
 const compareBytes = 1 << 20
 
-// observe returns a file's version and whether the file already shows change. It
-// must only be trusted if the version differs from the one before the change.
-//
-// Replaced content must match completely. Appended records have unique
-// identities, so one copy is enough: directly after the original content, at the
-// end of the file, or anywhere in a short added part. The end also covers a file
-// that something else shortened before the records were added.
-func (engine *Engine) observe(
-	ctx context.Context, project string, change txn.Change,
-) (version string, done bool, err error) {
+// fileState is what a file shows about a change.
+type fileState struct {
+	version string
+	size    int64
+	// applied is only meaningful if version differs from the one before the change.
+	applied bool
+}
+
+// observe compares a file with the expected result of change. A replacement must
+// match completely. An append is made on condition of the version that ends at
+// BaseSize, so if it was made, its data starts exactly there. Text anywhere else,
+// even if it is equal, proves nothing.
+func (engine *Engine) observe(ctx context.Context, project string, change txn.Change) (fileState, error) {
 	info, version, err := engine.store.StatVersion(ctx, project, change.Path)
 	if err != nil {
-		return "", false, errors.Wrap(err, "check changed file")
+		return fileState{}, errors.Wrap(err, "check changed file")
 	}
-	if change.Kind == txn.KindDelete || version == "" {
-		return version, change.Kind == txn.KindDelete && version == "", nil
+	seen := fileState{version: version}
+	if version == "" {
+		seen.applied = change.Kind == txn.KindDelete
+		return seen, nil
 	}
-	length := int64(len(change.Data))
-	if change.Kind == txn.KindWrite {
-		if info.SizeBytes != length {
-			return version, false, nil
-		}
-		done, err = engine.matches(ctx, project, change.Path, version, 0, change.Data)
-		return version, done, err
-	}
-	for _, offset := range []int64{change.BaseSize, info.SizeBytes - length} {
-		if offset < 0 || offset+length > info.SizeBytes {
-			continue
-		}
-		if done, err = engine.matches(ctx, project, change.Path, version, offset, change.Data); err != nil || done {
-			return version, done, err
+	seen.size = info.SizeBytes
+	offset, length := int64(0), int64(len(change.Data))
+	switch {
+	case change.Kind == txn.KindDelete, change.Kind == txn.KindWrite && seen.size != length:
+		return seen, nil
+	case change.Kind == txn.KindAppend:
+		if offset = change.BaseSize; offset+length > seen.size {
+			return seen, nil
 		}
 	}
-	if added := info.SizeBytes - change.BaseSize; added < length || added > compareBytes {
-		return version, false, nil
-	}
-	content, ok, err := engine.readAt(ctx, project, change.Path, version, change.BaseSize, -1)
-	return version, ok && strings.Contains(content, change.Data), err
+	seen.applied, err = engine.matches(ctx, project, change.Path, version, offset, change.Data)
+	return seen, err
 }
 
 // matches reports whether data is stored at offset in exactly this file version.
+// The server rejects a range that splits a UTF-8 character, so that cannot match.
 func (engine *Engine) matches(
 	ctx context.Context, project, path, version string, offset int64, data string,
 ) (bool, error) {
@@ -64,30 +60,19 @@ func (engine *Engine) matches(
 		for end < len(data) && !utf8.RuneStart(data[end]) {
 			end--
 		}
-		content, ok, err := engine.readAt(ctx, project, path, version, offset, int64(end))
-		if err != nil || !ok || content != data[:end] {
-			return false, err
+		content, live, err := engine.store.ReadVersion(ctx, project, path, offset, int64(end))
+		var toolErr *files.ToolError
+		switch {
+		case errors.As(err, &toolErr) && toolErr.Code == files.ErrorCodeInvalidOffset:
+			return false, nil
+		case err != nil:
+			return false, errors.Wrap(err, "read changed file")
+		case live != version:
+			return false, errors.Wrap(files.ErrVersionConflict, "file changed while checking it")
+		case content != data[:end]:
+			return false, nil
 		}
 		data, offset = data[end:], offset+int64(end)
 	}
 	return true, nil
-}
-
-// readAt reads a range of exactly this file version. ok is false if the range
-// splits a UTF-8 character, which the server rejects, so it cannot match.
-func (engine *Engine) readAt(
-	ctx context.Context, project, path, version string, offset, length int64,
-) (content string, ok bool, err error) {
-	content, live, err := engine.store.ReadVersion(ctx, project, path, offset, length)
-	var toolErr *files.ToolError
-	if errors.As(err, &toolErr) && toolErr.Code == files.ErrorCodeInvalidOffset {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, errors.Wrap(err, "read changed file")
-	}
-	if live != version {
-		return "", false, errors.Wrap(files.ErrVersionConflict, "file changed while checking it")
-	}
-	return content, true, nil
 }

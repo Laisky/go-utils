@@ -273,11 +273,15 @@ func (engine *StandardEngine) recordMetrics(
 		}
 		return
 	}
+	var err error
 	if update == nil {
-		_ = engine.ensureMetrics(ctx, project, sessionID)
-		return
+		err = engine.ensureMetrics(ctx, project, sessionID)
+	} else {
+		err = engine.mutateMetrics(ctx, project, sessionID, update)
 	}
-	_ = engine.mutateMetrics(ctx, project, sessionID, update)
+	if err != nil {
+		log.Shared.Debug("memory metrics were not stored", zap.Error(err))
+	}
 }
 
 // mutateMetrics loads, updates, and rewrites metrics in one helper.
