@@ -38,6 +38,8 @@
       "TestAlertResponseLimitAfterDecompression",
       "TestAlertResponseLimitKeepsCallerState",
       "TestAlertResponseLimitKeepsTransportErrors",
+      "TestAlertTimeoutCancelsLegacyTransport",
+      "TestAlertTimeoutWithoutCancelRequest",
       "TestAlertHTTPClientConfiguration",
       "TestAlertHTTPClientCancellation",
       "TestAlertNilHTTPClient"

@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -200,4 +201,87 @@ func TestAlertResponseLimitKeepsTransportErrors(t *testing.T) {
 	endpoint := strings.Replace(server.URL, "http://", "https://", 1)
 	require.ErrorContains(t, mutateOnce(newResponseAlert(t, endpoint, nil)),
 		"server gave HTTP response to HTTPS client")
+}
+
+// legacyTransport is a transport from before request contexts. It ignores them and
+// Request.Cancel, so that only CancelRequest stops its requests.
+type legacyTransport struct {
+	contractTransport
+	canceled chan *http.Request
+	stop     func()
+}
+
+// CancelRequest records r and stops the transport.
+func (t *legacyTransport) CancelRequest(r *http.Request) {
+	select {
+	case t.canceled <- r:
+	default: // Only the first call matters.
+	}
+	t.stop()
+}
+
+// readerFunc implements io.Reader.
+type readerFunc func([]byte) (int, error)
+
+// Read calls f.
+func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
+
+// TestAlertTimeoutCancelsLegacyTransport applies the client's timeout to a transport
+// that only supports CancelRequest, while it waits for the headers or for the body.
+func TestAlertTimeoutCancelsLegacyTransport(t *testing.T) {
+	for _, stage := range []string{"headers", "body"} {
+		t.Run(stage, func(t *testing.T) {
+			stopped, sent := make(chan struct{}), make(chan *http.Request, 1)
+			transport := &legacyTransport{canceled: make(chan *http.Request, 1),
+				stop: sync.OnceFunc(func() { close(stopped) })}
+			defer transport.stop() // Also release the worker if the test fails.
+			failure := errors.New("the request was canceled")
+			transport.roundTrip = func(r *http.Request) (*http.Response, error) {
+				sent <- r
+				if stage == "headers" {
+					<-stopped
+					return nil, failure
+				}
+				body := readerFunc(func([]byte) (int, error) {
+					<-stopped
+					return 0, failure
+				})
+				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Request: r, Body: io.NopCloser(body)}, nil
+			}
+			alert, err := NewAlert(context.Background(), "http://fixture.invalid", WithAlertType("kind"), WithAlertToken("token"),
+				WithAlertHTTPClient(&http.Client{Transport: transport, Timeout: 50 * time.Millisecond}))
+			require.NoError(t, err)
+			defer alert.Close()
+			require.NoError(t, alert.Send("message"))
+			select {
+			case canceled := <-transport.canceled:
+				require.Same(t, <-sent, canceled)
+			case <-time.After(10 * time.Second):
+				t.Fatal("the transport's request was not canceled")
+			}
+			alert.Close()
+			select {
+			case <-alert.Done():
+			case <-time.After(10 * time.Second):
+				t.Fatal("the worker did not stop")
+			}
+		})
+	}
+}
+
+// TestAlertTimeoutWithoutCancelRequest applies the client's timeout to a transport
+// that uses the request context and has no CancelRequest method.
+func TestAlertTimeoutWithoutCancelRequest(t *testing.T) {
+	client := &http.Client{Timeout: 50 * time.Millisecond, Transport: &contractTransport{
+		roundTrip: func(r *http.Request) (*http.Response, error) {
+			<-r.Context().Done()
+			// net/http calls the hook, if there is one, at about the same time.
+			time.Sleep(50 * time.Millisecond)
+			return nil, r.Context().Err()
+		}}}
+	err := mutateOnce(newResponseAlert(t, "http://fixture.invalid", client))
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	var timeout interface{ Timeout() bool }
+	require.ErrorAs(t, err, &timeout)
+	require.True(t, timeout.Timeout())
 }
