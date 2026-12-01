@@ -17,7 +17,7 @@ func testRecord() Record {
 		{Path: "/memory/s/a", Kind: KindWrite, Data: "\xff\x00binary", BaseExists: true, BaseVersion: "v:1"},
 		{Path: "/memory/s/b", Kind: KindAppend, Data: "line\n", BaseExists: true, BaseSize: 7, BaseTail: "\xfe\n"},
 		{Path: "/memory/s/c", Kind: KindAppend, Data: "line\n", BaseExists: true, BaseSize: 9, Optional: true},
-		{Path: "/memory/s/d", Kind: KindDelete, BaseExists: true},
+		{Path: "/memory/s/d", Kind: KindDelete, BaseExists: true, BaseSize: 3, BaseSum: "sum"},
 	}}
 }
 

@@ -63,33 +63,15 @@ func TestTransactionalTurnMetadataReadFailure(t *testing.T) {
 	}
 }
 
-// TestTransactionalTurnMalformedMetadata rejects decoding failures without a
-// processed marker, while the unchanged legacy engine retains best-effort behavior.
-func TestTransactionalTurnMalformedMetadata(t *testing.T) {
-	for _, path := range []string{metaWatermarksPath(recoverySession)} {
-		t.Run(path, func(t *testing.T) {
-			backend := newTurnBackend(t)
-			require.NoError(t, backend.Transaction(t.Context(), recoveryProject, recoverySession, func(view storageengine.Engine) error {
-				return view.Write(t.Context(), recoveryProject, path, "{malformed", storageengine.WriteModeTruncate, 0)
-			}))
-			before := turnSnapshot(t, backend)
-			engine, err := NewEngine(backend, recoveryConfig())
-			require.NoError(t, err)
-			require.Error(t, engine.AfterTurn(t.Context(), recoveryInput("one")))
-			require.Equal(t, before, turnSnapshot(t, backend), "decoding failure must not publish turn artifacts or a processed marker")
-			// Legacy behavior remains explicitly best effort even inside a supplied transaction.
-			require.NoError(t, backend.Transaction(t.Context(), recoveryProject, recoverySession, func(view storageengine.Engine) error {
-				legacy, err := NewEngine(view, recoveryConfig())
-				if err != nil {
-					return err
-				}
-				return legacy.AfterTurn(t.Context(), recoveryInput("one"))
-			}))
-			reader, err := NewEngine(backend, recoveryConfig())
-			require.NoError(t, err)
-			meta, err := reader.loadMeta(t.Context(), recoveryProject, recoverySession)
-			require.NoError(t, err)
-			require.Contains(t, meta.ProcessedTurnIDs, "one", "legacy best-effort semantics must remain unchanged")
-		})
-	}
+// TestTransactionalTurnMalformedWatermarks saves a turn although the watermarks
+// are damaged, as earlier versions do, and repairs them.
+func TestTransactionalTurnMalformedWatermarks(t *testing.T) {
+	backend, path := newTurnBackend(t), metaWatermarksPath(recoverySession)
+	require.NoError(t, backend.Transaction(t.Context(), recoveryProject, recoverySession, func(view storageengine.Engine) error {
+		return view.Write(t.Context(), recoveryProject, path, "{malformed", storageengine.WriteModeTruncate, 0)
+	}))
+	engine, err := NewEngine(backend, recoveryConfig())
+	require.NoError(t, err)
+	require.NoError(t, engine.AfterTurn(t.Context(), recoveryInput("one")))
+	assertTurnState(t, backend, []string{"one"})
 }

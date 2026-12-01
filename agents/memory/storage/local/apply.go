@@ -10,9 +10,11 @@ import (
 	"strings"
 
 	"github.com/Laisky/errors/v2"
+	"github.com/Laisky/zap"
 
 	"github.com/Laisky/go-utils/v6/agents/memory/internal/fault"
 	"github.com/Laisky/go-utils/v6/agents/memory/internal/txn"
+	"github.com/Laisky/go-utils/v6/log"
 )
 
 // baseTailBytes is how much original content identifies an appended file's end.
@@ -68,8 +70,13 @@ func (p *preparation) check(change *txn.Change) error {
 		if change.Kind == txn.KindAppend {
 			length := min(change.BaseSize, baseTailBytes)
 			change.BaseTail, err = readAt(file, change.BaseSize-length, length)
+		} else {
+			change.BaseSum = p.sum(name)
 		}
 		return errors.Join(err, errors.Wrap(file.Close(), "close file"))
+	}
+	if change.BaseExists {
+		change.BaseSum = p.sum(name)
 	}
 	directory := path.Dir(name)
 	if err := p.createDirectory(directory); err != nil {
@@ -90,6 +97,22 @@ func (p *preparation) check(change *txn.Change) error {
 	}
 	p.probed[directory] = struct{}{}
 	return nil
+}
+
+// sum returns the sum of a file's content, or "" if it cannot be read, because a
+// transaction needs only write access to replace or delete it.
+func (p *preparation) sum(name string) string {
+	file, err := p.root.Open(name)
+	sum := ""
+	if err == nil {
+		sum, err = contentSum(file)
+		_ = file.Close()
+	}
+	if err != nil {
+		log.Shared.Debug("memory file was not identified", zap.Error(err))
+		return ""
+	}
+	return sum
 }
 
 // checkAlias rejects changing one file through two names, such as hard links or
@@ -209,57 +232,64 @@ func (engine *Engine) applyChange(ctx context.Context, root *os.Root, change txn
 		}
 	}
 	flags := os.O_CREATE | os.O_WRONLY | os.O_TRUNC
+	offset := int64(0)
 	if change.Kind == txn.KindAppend {
-		flags = os.O_CREATE | os.O_RDWR
+		var err error
+		if offset, err = engine.appendOffset(root, name, change); err != nil {
+			return err
+		}
+		if flags = os.O_CREATE | os.O_WRONLY; offset < 0 {
+			flags |= os.O_APPEND
+		}
 	}
 	file, err := root.OpenFile(name, flags, engine.filePerm)
 	if err != nil {
 		return errors.Wrap(err, "open file")
 	}
 	return finishFile(ctx, file, change.Path, func() error {
-		offset := int64(0)
-		if change.Kind == txn.KindAppend {
-			if offset, err = appendOffset(file, change); err != nil {
-				return err
-			}
+		var writeErr error
+		if offset < 0 {
+			_, writeErr = file.WriteString(change.Data)
+		} else {
+			_, writeErr = file.WriteAt([]byte(change.Data), offset)
 		}
-		_, writeErr := file.WriteAt([]byte(change.Data), offset)
 		return errors.Wrap(writeErr, "write file")
 	})
 }
 
-// appendOffset returns where to place, or place again, appended data: normally
-// the end of the original content. That replaces whatever an interrupted attempt
-// left there. If the original content is no longer in place, or more was added,
-// something outside the protocol changed the file. Then no existing byte is
-// overwritten, and the data is added once. The size alone cannot tell these cases
-// apart, because adding the data can bring a truncated file back to a normal size.
-func appendOffset(file *os.File, change txn.Change) (int64, error) {
+// appendOffset returns where an earlier attempt placed appended data, completely
+// or in part, so that the same bytes are written again. Otherwise it returns -1.
+// The system must then position the data, because an older version can append to
+// the file at the same time, without locks. Existing data of another program is
+// never overwritten.
+func (engine *Engine) appendOffset(root *os.Root, name string, change txn.Change) (int64, error) {
+	file, err := root.OpenFile(name, os.O_CREATE|os.O_RDWR, engine.filePerm)
+	if err != nil {
+		return 0, errors.Wrap(err, "open file")
+	}
+	defer func() { _ = file.Close() }()
 	info, err := file.Stat()
 	if err != nil {
 		return 0, errors.Wrap(err, "stat file")
 	}
-	size, length := info.Size(), int64(len(change.Data))
-	tail, err := readAt(file, change.BaseSize-int64(len(change.BaseTail)), int64(len(change.BaseTail)))
-	if err != nil {
-		return 0, err
+	kept, placed, err := inspectAppend(file, info.Size(), change)
+	if err != nil || placed {
+		return change.BaseSize, err
 	}
-	if tail == change.BaseTail && size >= change.BaseSize && size <= change.BaseSize+length {
-		return change.BaseSize, nil
+	// Another program may have written first. Equal data that belongs to the
+	// original content is older.
+	offset, first := info.Size()-int64(len(change.Data)), int64(0)
+	if kept {
+		first = change.BaseSize
 	}
-	for _, offset := range []int64{change.BaseSize, size - length} {
-		if offset < 0 || offset+length > size {
-			continue
-		}
-		body, readErr := readAt(file, offset, length)
-		if readErr != nil {
-			return 0, readErr
-		}
-		if body == change.Data {
-			return offset, nil
-		}
+	if offset < first || change.Data == "" {
+		return -1, nil
 	}
-	return size, nil
+	end, err := readAt(file, offset, int64(len(change.Data)))
+	if err != nil || end != change.Data {
+		return -1, err
+	}
+	return offset, nil
 }
 
 // readAt returns up to length bytes at offset, or fewer at the end of the file.

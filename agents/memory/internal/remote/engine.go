@@ -160,6 +160,9 @@ func (engine *Engine) Transaction(
 		project: project, name: sessionID, path: "/.memory-txn/" + hex.EncodeToString(sum[:]) + ".json",
 	})
 	if err != nil {
+		if ctx.Err() == nil && isRefused(err) {
+			err = errors.Join(errors.WithStack(txn.ErrCannotStart), err)
+		}
 		return errors.Wrap(err, "lock memory session")
 	}
 	settled := false
@@ -474,6 +477,14 @@ func (engine *Engine) forget(target session) {
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
 	delete(engine.observed, target.project+"\x00"+target.path)
+}
+
+// isRefused reports that the server definitely refused a request, for example
+// because of a read-only key or a full quota.
+func isRefused(err error) bool {
+	var toolErr *files.ToolError
+	return errors.As(err, &toolErr) && !toolErr.IsRetryable() && !errors.Is(err, files.ErrOutcomeUnknown) &&
+		(toolErr.Code == files.ErrorCodePermissionDenied || toolErr.Code == files.ErrorCodeQuotaExceeded)
 }
 
 // leaseLost classifies a definite version conflict as a lost lease.

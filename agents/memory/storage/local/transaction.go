@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 
 	"github.com/Laisky/errors/v2"
 	"github.com/Laisky/zap"
@@ -25,6 +26,9 @@ const maxJournalBytes = 3 * txn.MaxBytes
 // starts with the zstd magic number, so it cannot start with the marker.
 const retiredMarker = "RETIRED\n"
 
+// damagedSuffix is followed by a random ID.
+const damagedSuffix = ".damaged-"
+
 var _ memorystorage.TransactionalEngine = (*Engine)(nil)
 
 // TransactionOwner implements storage.TransactionalEngine.
@@ -41,11 +45,12 @@ func (engine *Engine) TransactionOwner() memorystorage.Engine { return engine }
 //
 // Changes become durable when their journal record is published, and are then
 // applied to the ordinary files in place. If that is interrupted, the next
-// operation on the session, in any process, finishes it before continuing. An
-// error means that nothing was committed unless storage.PublishedCommit reports
-// otherwise. A root that cannot be written permits read-only transactions. Where
-// files cannot be locked, it returns storage.ErrTransactionsUnsupported before
-// calling fn, unless a committed transaction is pending.
+// operation on the session, in any process, finishes it before continuing, unless
+// a program without transactions, such as an older version, has changed the same
+// files since. Its newer data is then kept. An error means that nothing was
+// committed unless storage.PublishedCommit reports otherwise. A root that cannot be
+// written permits read-only transactions. Where files cannot be locked, it returns
+// storage.ErrTransactionsUnsupported before calling fn.
 func (engine *Engine) Transaction(
 	ctx context.Context, project, sessionID string, fn func(memorystorage.Engine) error,
 ) error {
@@ -59,6 +64,9 @@ func (engine *Engine) Transaction(
 	}
 	defer held.release()
 	if err = engine.recoverScope(ctx, held); err != nil {
+		if ctx.Err() == nil {
+			err = errors.Join(errors.WithStack(txn.ErrCannotStart), err)
+		}
 		return err
 	}
 	view := txn.NewView(unlockedEngine{engine: engine, key: key}, txn.Options{
@@ -148,7 +156,10 @@ func (engine *Engine) recoverScope(ctx context.Context, held *scope) error {
 // recover replays one pending journal. Its durability may be unknown, and a
 // failed fsync can make later ones report success without writing anything, so
 // the journal is written again before any data file is changed, and replay
-// rewrites every byte even where a file already appears complete.
+// rewrites every byte even where a file already appears complete. A journal that
+// can never be applied, or is out of date, must not block its session. No call
+// has reported its transaction as finished, because that happens after the
+// journal is removed.
 func (engine *Engine) recover(ctx context.Context, held *scope, journal string) error {
 	frame, err := engine.readJournal(journal)
 	if err != nil || frame == nil {
@@ -162,11 +173,19 @@ func (engine *Engine) recover(ctx context.Context, held *scope, journal string) 
 		return errors.Wrap(engine.retire(ctx, journal), "confirm retired memory transaction")
 	}
 	record, err := txn.Decode(frame, held.project)
-	if err != nil {
-		return errors.Wrap(err, "read pending memory transaction")
+	if err == nil && path.Base(journal) != sessionKey(record.Session)+journalSuffix {
+		err = errors.New("pending memory transaction belongs to another session")
 	}
-	if path.Base(journal) != sessionKey(record.Session)+journalSuffix {
-		return errors.New("pending memory transaction belongs to another session")
+	if err != nil {
+		return engine.setAside(ctx, held, journal, err)
+	}
+	if outdated, err := engine.isOutdated(held.project, record.Changes); err != nil || outdated {
+		if err != nil {
+			return errors.Wrap(err, "check pending memory transaction")
+		}
+		log.Shared.Warn("another program has changed this memory session; its data is kept " +
+			"instead of an older unfinished transaction")
+		return errors.Wrap(engine.retire(ctx, journal), "discard outdated memory transaction")
 	}
 	pending := &scope{dir: held.dir, journal: journal}
 	if _, err = engine.publish(ctx, pending, frame); err != nil {
@@ -181,6 +200,21 @@ func (engine *Engine) recover(ctx context.Context, held *scope, journal string) 
 		return errors.Wrap(err, "apply pending memory transaction")
 	}
 	return errors.Wrap(engine.retire(ctx, journal), "retire pending memory transaction")
+}
+
+// setAside renames a damaged or unknown journal. Its content is kept.
+func (engine *Engine) setAside(ctx context.Context, held *scope, journal string, cause error) error {
+	id, err := txn.NewID()
+	if err != nil {
+		return errors.Wrap(err, "identify damaged journal")
+	}
+	name := strings.TrimSuffix(journal, journalSuffix) + damagedSuffix + id
+	if err = engine.root.Rename(journal, name); err != nil {
+		return errors.Wrap(err, "set damaged journal aside")
+	}
+	log.Shared.Warn("memory journal cannot be applied; it was kept and its session continues without it",
+		zap.String("file", name), zap.Error(cause))
+	return syncAt(ctx, engine.root, held.dir)
 }
 
 // readJournal returns a bounded journal frame, or nil when none is pending.

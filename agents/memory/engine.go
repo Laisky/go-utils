@@ -10,6 +10,7 @@ import (
 	"github.com/Laisky/errors/v2"
 	"github.com/Laisky/zap"
 
+	"github.com/Laisky/go-utils/v6/agents/memory/internal/txn"
 	storageengine "github.com/Laisky/go-utils/v6/agents/memory/storage"
 	"github.com/Laisky/go-utils/v6/log"
 )
@@ -98,10 +99,19 @@ func (engine *StandardEngine) BeforeTurn(ctx context.Context, in BeforeTurnInput
 		return BeforeTurnOutput{}, errors.Wrap(err, "validate before-turn input")
 	}
 
-	return atomicResult(ctx, engine, in.Project, in.SessionID,
+	out, err := atomicResult(ctx, engine, in.Project, in.SessionID,
 		func(bound *StandardEngine) (BeforeTurnOutput, error) {
 			return bound.beforeTurn(ctx, in)
 		})
+	if errors.Is(err, txn.ErrCannotStart) {
+		// Recall needs no write access, for example with a read-only key or on a full
+		// disk. Without a transaction it can see an unfinished commit, as in earlier
+		// versions. It must not compact the context, which changes several files.
+		log.Shared.Debug("memory recall continues without a transaction", zap.Error(err))
+		in.MaxInputTok = 0
+		return engine.beforeTurn(ctx, in)
+	}
+	return out, err
 }
 
 // beforeTurn prepares validated input within the caller's transaction, if any.

@@ -251,8 +251,7 @@ func TestRecoveryIsRepeatable(t *testing.T) {
 			recovery = append(recovery, step)
 			return nil
 		})
-		_, err := openTest(t, root).Read(ctx, txnProject, txnRoot+"log", 0, -1)
-		return err
+		return openTest(t, root).Transaction(ctx, txnProject, txnSession, func(memorystorage.Engine) error { return nil })
 	}
 	ctx := fault.With(t.Context(), func(step, _ string) error {
 		if step == "published" {
@@ -275,7 +274,7 @@ func TestRecoveryIsRepeatable(t *testing.T) {
 		} else {
 			require.ErrorIs(t, err, errInjected)
 			_, published := memorystorage.PublishedCommit(err)
-			require.False(t, published, "the failed read itself published nothing")
+			require.False(t, published, "the failed transaction itself published nothing")
 		}
 	}
 	require.Greater(t, replays, 4, "recovery must be interrupted during and after the replay")
@@ -360,6 +359,7 @@ func TestReplayPreservesForeignAppends(t *testing.T) {
 	change := txn.Change{Path: "/log", Kind: txn.KindAppend, Data: "new\n", BaseExists: true, BaseSize: 5, BaseTail: "base\n"}
 	for name, test := range map[string]struct{ before, after string }{
 		"normal":              {"base\n", "base\nnew\n"},
+		"shorter foreign":     {"base\nno\n", "base\nno\nnew\n"},
 		"foreign after ours":  {"base\nnew\nforeign\n", "base\nnew\nforeign\n"},
 		"foreign before ours": {"base\nforeign\n", "base\nforeign\nnew\n"},
 		"base truncated":      {"ba", "banew\n"},

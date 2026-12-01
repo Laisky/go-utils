@@ -55,6 +55,8 @@ type Engine struct {
 	dirPerm  os.FileMode
 	// lockWait bounds each lock acquisition, in addition to the caller's context.
 	lockWait time.Duration
+	// tryLock is the platform's file lock, which tests can replace.
+	tryLock func(file *os.File, exclusive bool) (bool, error)
 }
 
 // NewEngine creates a local storage engine rooted at conf.RootDir.
@@ -109,6 +111,7 @@ func NewEngine(conf Config) (*Engine, error) {
 		filePerm: filePerm,
 		dirPerm:  dirPerm,
 		lockWait: defaultLockWait,
+		tryLock:  tryLock,
 	}, nil
 }
 

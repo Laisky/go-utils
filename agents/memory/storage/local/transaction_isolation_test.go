@@ -163,34 +163,48 @@ func TestAbortedTransactionLeavesNoTrace(t *testing.T) {
 	}
 }
 
-// TestDamagedJournalFailsClosed blocks only its own session, changes nothing, and
-// is never interpreted or removed.
-func TestDamagedJournalFailsClosed(t *testing.T) {
-	root := seedRoot(t)
-	journal := filepath.Join(root, controlRoot, txnProject, sessionKey(txnSession)+journalSuffix)
+// TestDamagedJournalIsSetAside keeps a journal that can never be applied, without
+// interpreting it, and continues its session with the files as they are.
+func TestDamagedJournalIsSetAside(t *testing.T) {
 	foreign, err := txn.Record{ID: "id", Project: txnProject, Session: "other", Changes: []txn.Change{
 		{Path: "/memory/other/a", Kind: txn.KindWrite, Data: "x"},
 	}}.Encode()
 	require.NoError(t, err)
-	for name, body := range map[string][]byte{"garbage": []byte("garbage"), "empty": {}, "other session": foreign} {
-		t.Run(name, func(t *testing.T) {
-			require.NoError(t, os.WriteFile(journal, body, 0o600))
-			engine := openTest(t, root)
-			_, err := engine.Read(t.Context(), txnProject, txnRoot+"log", 0, -1)
-			require.Error(t, err)
-			require.Error(t, changeAll(t.Context(), engine, "one"))
-			require.Error(t, engine.Write(t.Context(), txnProject, txnRoot+"log", "x", memorystorage.WriteModeTruncate, 0))
-			require.Error(t, engine.Delete(t.Context(), txnProject, "/memory", true))
-			require.Equal(t, stateBefore(), tree(t, filepath.Join(root, txnProject)))
-			kept, err := os.ReadFile(journal)
-			require.NoError(t, err)
-			require.Equal(t, body, kept)
-			_, err = engine.Read(t.Context(), txnProject, "/memory/unaffected/a", 0, -1)
-			require.NoError(t, err, "other sessions keep working")
-			require.NoError(t, changeOther(t.Context(), engine, strings.ReplaceAll("new "+name, " ", "-")),
-				"a new session can be created")
-			require.NoError(t, engine.Delete(t.Context(), txnProject, "/memory/"+strings.ReplaceAll("new "+name, " ", "-"), true))
-		})
+	for name, body := range map[string][]byte{
+		"garbage": []byte("garbage"), "empty": {}, "truncated": foreign[:len(foreign)-1], "other session": foreign,
+	} {
+		for _, operation := range []string{"read", "transaction", "write", "delete all"} {
+			t.Run(name+"/"+operation, func(t *testing.T) {
+				root := seedRoot(t)
+				directory := filepath.Join(root, controlRoot, txnProject)
+				journal := filepath.Join(directory, sessionKey(txnSession)+journalSuffix)
+				require.NoError(t, os.WriteFile(journal, body, 0o600))
+				engine, want := openTest(t, root), stateBefore()
+				switch operation {
+				case "read":
+					content, err := engine.Read(t.Context(), txnProject, txnRoot+"log", 0, -1)
+					require.NoError(t, err)
+					require.Equal(t, "zero\n", content)
+				case "transaction":
+					require.NoError(t, changeAll(t.Context(), engine, "one"))
+					want = stateAfter()
+				case "write":
+					require.NoError(t, engine.Write(t.Context(), txnProject, txnRoot+"log", "x", memorystorage.WriteModeTruncate, 0))
+					want["memory/s/log"] = "x"
+				case "delete all":
+					require.NoError(t, engine.Delete(t.Context(), txnProject, "/memory", true))
+					want = map[string]string{".": "/"}
+				}
+				require.Equal(t, want, tree(t, filepath.Join(root, txnProject)))
+				require.NoFileExists(t, journal)
+				kept, err := filepath.Glob(filepath.Join(directory, sessionKey(txnSession)+damagedSuffix+"*"))
+				require.NoError(t, err)
+				require.Len(t, kept, 1)
+				content, err := os.ReadFile(kept[0])
+				require.NoError(t, err)
+				require.Equal(t, string(body), string(content), "the journal must be kept unchanged")
+			})
+		}
 	}
 }
 
@@ -225,8 +239,8 @@ func TestTransactionPreservesFiles(t *testing.T) {
 	require.Equal(t, "unrelated", string(body))
 }
 
-// TestTransactionWithoutWriteAccess permits reads of a read-only root, rejects
-// changes, and refuses to ignore a pending transaction it cannot finish.
+// TestTransactionWithoutWriteAccess permits reads of a read-only root and rejects
+// changes. While a pending transaction cannot be finished, only ordinary reads work.
 func TestTransactionWithoutWriteAccess(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("needs a real permission failure as a nonroot user")
@@ -266,8 +280,12 @@ func TestTransactionWithoutWriteAccess(t *testing.T) {
 		require.Error(t, changeAll(ctx, openTest(t, root), "one"))
 		setModes(t, root, 0o500, 0o400)
 		t.Cleanup(func() { setModes(t, root, 0o700, 0o600) })
-		_, err := openTest(t, root).Read(t.Context(), txnProject, txnRoot+"log", 0, -1)
+		content, err := openTest(t, root).Read(t.Context(), txnProject, txnRoot+"log", 0, -1)
+		require.NoError(t, err, "ordinary reads return what is stored")
+		require.Equal(t, "zero\n", content)
+		err = recoverSession(t.Context(), t, root)
 		require.ErrorIs(t, err, fs.ErrPermission)
+		require.ErrorIs(t, err, txn.ErrCannotStart)
 		setModes(t, root, 0o700, 0o600)
 		body, err := openTest(t, root).Read(t.Context(), txnProject, txnRoot+"log", 0, -1)
 		require.NoError(t, err)

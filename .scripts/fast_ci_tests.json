@@ -84,7 +84,10 @@
       "TestServerDowngradeNeverFallsBack",
       "TestEvictedTurnDoesNotBlockSession",
       "TestUpgradedStorageDoesNotBlockSession",
-      "TestUnsupportedLocksKeepPreviousBehavior"
+      "TestUnsupportedLocksKeepPreviousBehavior",
+      "TestRecallWithoutRemoteWriteAccess",
+      "TestRecallWhileLocalCommitIsPending",
+      "TestDamagedSessionFilesAreRepaired"
     ]
   },
   {
@@ -147,7 +150,11 @@
       "TestOrdinaryWriteIsNotUndoneByReplay",
       "TestTransactionLocking",
       "TestTransactionScope",
-      "TestDamagedJournalFailsClosed",
+      "TestDamagedJournalIsSetAside",
+      "TestNewerDataIsNotOverwritten",
+      "TestConcurrentOldAppendsAreKept",
+      "TestEqualAppendsAreAllKept",
+      "TestInterruptedJSONIsRewritten",
       "TestFileDirectoryConflictIsRejected",
       "TestProjectWideReadsFinishPendingCommits",
       "TestFailedJournalRetirementBlocksSession",

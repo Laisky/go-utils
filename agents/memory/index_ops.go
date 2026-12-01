@@ -170,8 +170,10 @@ func (engine *StandardEngine) loadWatermarks(ctx context.Context, project, sessi
 	}
 
 	var watermarks MemoryWatermarks
-	if err = json.Unmarshal([]byte(body), &watermarks); err != nil {
-		return MemoryWatermarks{}, errors.Wrap(err, "unmarshal watermarks")
+	if err = decodeDocument(body, &watermarks); err != nil {
+		// These are only counters, so start again instead of failing every turn.
+		log.Shared.Debug("memory watermarks are damaged and start again", zap.Error(err))
+		return MemoryWatermarks{}, nil
 	}
 
 	return watermarks, nil

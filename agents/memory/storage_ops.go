@@ -9,9 +9,11 @@ import (
 	"time"
 
 	"github.com/Laisky/errors/v2"
+	"github.com/Laisky/zap"
 
 	"github.com/Laisky/go-utils/v6/agents/files"
 	storageengine "github.com/Laisky/go-utils/v6/agents/memory/storage"
+	"github.com/Laisky/go-utils/v6/log"
 )
 
 // appendJSONL marshals records into JSONL and appends them to path.
@@ -261,7 +263,22 @@ func (engine *StandardEngine) listFiles(
 	return filtered, nil
 }
 
-// loadMeta loads canonical metadata and falls back to legacy metadata file.
+// errDamagedDocument marks stored JSON that cannot be decoded, in contrast to a
+// failure to read it.
+var errDamagedDocument = errors.New("memory document is damaged")
+
+// decodeDocument decodes the first JSON value in body. Older versions use no
+// locks, so two of them that write at the same time can leave the end of a longer
+// document behind a complete one.
+func decodeDocument(body string, out any) error {
+	if err := json.NewDecoder(strings.NewReader(body)).Decode(out); err != nil {
+		return errors.Join(errors.WithStack(errDamagedDocument), err)
+	}
+	return nil
+}
+
+// loadMeta loads canonical metadata and falls back to legacy metadata file, also
+// if the canonical file is damaged.
 func (engine *StandardEngine) loadMeta(ctx context.Context, project, sessionID string) (MemoryMeta, error) {
 	statePath := metaStatePath(sessionID)
 	stateInfo, err := engine.storage.Stat(ctx, project, statePath)
@@ -270,14 +287,21 @@ func (engine *StandardEngine) loadMeta(ctx context.Context, project, sessionID s
 	}
 
 	meta, err := engine.loadMetaFile(ctx, project, statePath)
-	if err != nil {
+	damaged := errors.Is(err, errDamagedDocument)
+	if err != nil && !damaged {
 		return MemoryMeta{}, errors.Wrap(err, "load state meta")
 	}
-	if stateInfo.Exists && stateInfo.Type == storageengine.FileTypeFile {
+	if stateInfo.Exists && stateInfo.Type == storageengine.FileTypeFile && !damaged {
 		return meta, nil
 	}
 
+	// A damaged file would make every later turn fail, so use the other copy, or
+	// start again. Only the list of processed turns is lost then.
 	legacy, err := engine.loadMetaFile(ctx, project, legacyMetaPath(sessionID))
+	if errors.Is(err, errDamagedDocument) {
+		log.Shared.Warn("memory session state is damaged and starts again", zap.Error(err))
+		return MemoryMeta{Version: 1}, nil
+	}
 	if err != nil {
 		return MemoryMeta{}, errors.Wrap(err, "load legacy meta")
 	}
@@ -307,7 +331,7 @@ func (engine *StandardEngine) loadMetaFile(ctx context.Context, project, filePat
 	}
 
 	compat := memoryMetaCompat{}
-	if err = json.Unmarshal([]byte(body), &compat); err != nil {
+	if err = decodeDocument(body, &compat); err != nil {
 		return MemoryMeta{}, errors.Wrap(err, "unmarshal meta")
 	}
 

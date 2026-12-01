@@ -30,6 +30,10 @@ const (
 	maxChanges       = 16384
 )
 
+// ErrCannotStart reports that storage refused a write that is needed before a
+// transaction's callback can run. Nothing was changed.
+var ErrCannotStart = errors.New("memory transaction cannot start because storage cannot be written")
+
 // Kind identifies a physical change to one file.
 type Kind string
 
@@ -54,6 +58,9 @@ type Change struct {
 	// BaseTail is the end of an appended file's original content, if known. It
 	// lets a replay verify that the original content is still in place.
 	BaseTail string
+	// BaseSum is the SHA-256 of a replaced or deleted file's original content, if
+	// known. It shows whether another program has changed the file since.
+	BaseSum string
 	// BaseVersion is the file's version before the transaction, if versioned.
 	BaseVersion string
 	// Optional marks telemetry that must never fail the transaction.
@@ -110,6 +117,7 @@ type wireChange struct {
 	BaseExists  bool   `json:"base_exists,omitempty"`
 	BaseSize    int64  `json:"base_size,omitempty"`
 	BaseTail    []byte `json:"base_tail,omitempty"`
+	BaseSum     string `json:"base_sum,omitempty"`
 	BaseVersion string `json:"base_version,omitempty"`
 	Optional    bool   `json:"optional,omitempty"`
 }
@@ -167,7 +175,7 @@ func (record Record) Encode() ([]byte, error) {
 		}
 		wire.Changes = append(wire.Changes, wireChange{
 			Path: change.Path, Kind: change.Kind, Data: index, BaseExists: change.BaseExists,
-			BaseSize: change.BaseSize, BaseTail: []byte(change.BaseTail),
+			BaseSize: change.BaseSize, BaseTail: []byte(change.BaseTail), BaseSum: change.BaseSum,
 			BaseVersion: change.BaseVersion, Optional: change.Optional,
 		})
 	}
@@ -241,7 +249,7 @@ func Decode(frame []byte, project string) (Record, error) {
 		record.Changes = append(record.Changes, Change{
 			Path: change.Path, Kind: change.Kind, Data: payloads[change.Data],
 			BaseExists: change.BaseExists, BaseSize: change.BaseSize, BaseTail: string(change.BaseTail),
-			BaseVersion: change.BaseVersion, Optional: change.Optional,
+			BaseSum: change.BaseSum, BaseVersion: change.BaseVersion, Optional: change.Optional,
 		})
 	}
 	return record, nil

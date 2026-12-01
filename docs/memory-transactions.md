@@ -13,7 +13,7 @@ consistency model. Applications need no new constructor, option or storage root.
 | Custom storage implementing `storage.TransactionalEngine` or `files.VersionedStorage`, including its owner method | Transactions |
 | A type that embeds one of the backends above, for example to encrypt content | The previous independent writes through that type's own methods, and one warning in the log. See [wrappers](#wrappers). |
 | Other custom storage, or a FileIO server without file versions | The previous independent writes, and one warning per storage type in the log |
-| `local.NewEngine` without suitable file locks: on AIX, Solaris, Plan 9, js or wasip1, or on a filesystem that does not support them | The previous independent writes, and one warning. If a committed transaction is pending, memory operations return an error instead. |
+| `local.NewEngine` without suitable file locks: on AIX, Solaris, Plan 9, js or wasip1, or on a filesystem that does not support them | The previous independent writes, and one warning |
 
 Storage that keeps independent writes also keeps the previous risk: after a
 partial failure, a lost response or a concurrent call, events can be duplicated
@@ -51,7 +51,9 @@ and `VersionOwner`.
   the processed-turn marker of an `AfterTurn` commit together, or none do.
 - **Recoverable:** an interrupted commit is finished by the next operation on its
   session, in any process. Retry `AfterTurn` with the same `TurnID` and input
-  after any error; a committed turn is not applied again.
+  after any error; a committed turn is not applied again. The only exception is
+  an older version that changes the same files first. See
+  [upgrade](#upgrade-and-rollback).
 - **Serialized:** transactions of one session do not overlap. Different sessions
   do not block each other.
 - **Not blocked by models:** model-assisted fact extraction runs on a snapshot,
@@ -73,6 +75,11 @@ transaction afterwards, so a crash between the two can lose them. Search only
 adds recall hints, so a search outage costs only those results. Failures on any
 other state abort the transaction.
 
+Recall needs no write access. If storage refuses the write that starts a
+transaction, for example because of a read-only key, a full quota or a full disk,
+`BeforeTurn` reads without a transaction, as in earlier versions. It can then see
+part of an unfinished commit, and does not compact the context.
+
 `AfterTurn` recognizes a repeated turn only while its ID is among the latest
 `Config.MaxProcessedTurns`. Model calls can be repeated, for example when two
 clients process the same turn at the same time.
@@ -81,7 +88,7 @@ clients process the same turn at the same time.
 
 | Error | Meaning |
 | --- | --- |
-| `storage.PublishedCommit(err)` returns `CommitOutcomeDurable` | Committed. The next operation finishes applying it. |
+| `storage.PublishedCommit(err)` returns `CommitOutcomeDurable` | Committed. The next operation finishes applying it, unless an older version changes the same files first. |
 | `storage.PublishedCommit(err)` returns `CommitOutcomeUncertain` | The local journal is in place, but may not survive a power loss. Nothing has been applied. The next operation must make the journal durable before it applies it. |
 | `errors.Is(err, files.ErrOutcomeUnknown)` | The remote result could not be determined, for example because the connection is down. |
 | Any other error from local or versioned MCP storage | Not committed. |
@@ -101,7 +108,8 @@ storage root, a name that cannot be a project.
 2. Before committing, it checks that every target can be written.
 3. It writes the changes to a journal, flushes it, renames it into place and
    flushes the directories. **This is the commit point.**
-4. It changes the files in place and flushes them. Then it overwrites the start
+4. It changes the files in place, adds new records with `O_APPEND`, and flushes
+   them. Then it overwrites the start
    of the journal with a mark, flushes that, and removes the journal, all before
    releasing the lock.
 
@@ -118,7 +126,7 @@ error in every process until an operation succeeds in marking it.
 Ordinary `Write` and `Delete` calls below `/memory` take the same locks and
 finish a pending journal first. Ordinary reads finish one in their session, and
 `List` and `Search` in every session they include, but reads otherwise take no
-lock. As before, a read that overlaps a commit can mix old and new content, even
+lock. If a journal cannot be finished, they return what is stored. As before, a read that overlaps a commit can mix old and new content, even
 within one file. Use `Transaction` for consistent reads.
 
 Limits:
@@ -137,14 +145,14 @@ Limits:
   Windows and macOS builds are cross-compiled and vetted, but this change was
   only run on Linux.
 - If applying a committed change fails, for example because the disk is full,
-  that session returns the error until the cause is fixed. It then recovers
-  without losing data.
+  changes to that session return the error until the cause is gone. The session
+  then recovers by itself without losing data. Reads and recall keep working.
 - The process needs write access to the storage root to create `@memory-txn`.
-  A root without it can be read, unless a transaction is waiting to be applied.
-  Recall then works without storing metrics or a rebuilt fact index.
-- A damaged or unknown journal blocks its own session, and operations on all
-  sessions, such as listing or deleting `/memory`. It is never changed or
-  removed. Back up the root before you investigate.
+  Without it, the root can be read, and recall works without storing metrics or a
+  rebuilt fact index.
+- A damaged or unknown journal is renamed to `<key>.damaged-<id>` and kept, with a
+  warning in the log. Its session continues with the files as they are. No call
+  has reported the transaction in it as finished.
 
 ## Remote FileIO storage
 
@@ -225,25 +233,38 @@ succeeded. Requests to older servers are unchanged.
 
 ## Upgrade and rollback
 
-**Upgrade.** Stop every process that writes to the same local root or remote
-project, then start the new version. Old versions do not take the locks or
-leases, so running both at once has the previous risks. They can, however, be
-used one after the other on the same data. The new version does not repair
-duplicates or gaps left by earlier failures.
+**Upgrading is automatic.** Start the new version on the existing storage. It
+uses the same files and formats, so there is nothing to convert or configure, and
+other instances do not have to be stopped.
 
-**Rollback.** Old versions do not know about journals, so finish them first:
+While old and new instances run at the same time:
 
-1. Stop every new-version writer.
-2. Local: run `find <root>/@memory-txn -name '*.journal'`. For each result, use
-   the new version to run one operation on that session, for example
-   `BeforeTurn`, until none are left.
-   Remote: check that no control file contains `"state":"committed"`. Finish any
-   that does in the same way.
-3. Start the old version. It ignores the lock and control files. Keep them if
-   you plan to upgrade again.
+- **No saved records are lost.** Both add records to the logs without
+  overwriting each other.
+- **Old instances keep their own risks.** They use no locks. If one saves a turn
+  in a session while another instance, old or new, does the same, an update to the
+  fact index, the list of processed turns or the counters can be lost, as before.
+- **Newer data is never overwritten by recovery.** If a local commit was
+  interrupted, and an old instance has since changed or deleted one of its files,
+  the new version keeps that data. It discards the rest of the commit and logs a
+  warning. The interrupted call did not report success, so retry it. If its turn
+  had been partly written, this can duplicate its events, as after a crash of the
+  old version. Session files that an old instance has deleted are not restored,
+  unless the interrupted commit was the session's first.
+- **Damaged state is repaired.** Two old instances that write
+  `meta/state.json` at the same time can damage it, and every later turn then
+  fails in the old version. The new version uses the complete document in that
+  file, or else the copy in `meta.json`. If both are damaged, it starts a new
+  list of processed turns and logs a warning. It also replaces damaged watermarks.
+  The next saved turn repairs the files for old instances too.
 
-Do not start an old version while a journal is pending. After the next upgrade,
-that journal would be applied over newer data.
+Old MCP clients cannot change files on a FileIO server that enforces versions, so
+on such a server they never change the same files as new ones. The new version
+does not repair duplicates or gaps left by earlier failures.
+
+**Rollback.** Old versions can be started at any time. They ignore the lock,
+journal and control files. If a commit was interrupted, they see the files as
+they are, like after their own crashes.
 
 ## Verification
 
@@ -258,7 +279,9 @@ persisted state:
   server enforces the deployed protocol, but it is not evidence of a deployment's
   durability.
 - **Compatibility:** `agents/memory/testdata/legacy_session_v6.json` is an
-  immutable storage tree written by the last release without transactions.
+  immutable storage tree written by the last release without transactions. Other
+  tests change files like that release, with direct writes and no locks, during
+  and after an interrupted commit.
 
 ```sh
 go test -race ./agents/...

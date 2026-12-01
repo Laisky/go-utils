@@ -2,6 +2,7 @@ package local
 
 import (
 	"context"
+	stdErrors "errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -167,8 +168,11 @@ func TestFailedJournalRetirementBlocksSession(t *testing.T) {
 	for range 2 { // Each attempt is a new handle, as in a new process.
 		require.ErrorIs(t, write(failing(), "blocked"), errInjected)
 		require.ErrorIs(t, openTest(t, root).Delete(failing(), txnProject, txnRoot+"state", false), errInjected)
-		_, err = openTest(t, root).Read(failing(), txnProject, txnRoot+"state", 0, -1)
-		require.ErrorIs(t, err, errInjected)
+		require.ErrorIs(t, openTest(t, root).Transaction(failing(), txnProject, txnSession,
+			func(memorystorage.Engine) error { return nil }), errInjected)
+		body, readErr := openTest(t, root).Read(failing(), txnProject, txnRoot+"state", 0, -1)
+		require.NoError(t, readErr, "ordinary reads keep working")
+		require.Equal(t, "old", body)
 	}
 	marked, err := os.ReadFile(journal)
 	require.NoError(t, err)
@@ -247,18 +251,31 @@ func TestViewListFillsLimitAfterDeletion(t *testing.T) {
 	}))
 }
 
-// TestMissingLocks falls back only without a journal. A pending one shows that
-// transactions are used elsewhere, where independent writes could damage data.
+// TestMissingLocks keeps the previous behavior where files cannot be locked, even
+// while a commit is pending. Recovery never undoes the changes made meanwhile.
 func TestMissingLocks(t *testing.T) {
-	engine := openTest(t, seedRoot(t))
-	dir := controlRoot + "/" + txnProject
-	err := engine.withoutLocks(dir, errInjected)
+	ctx, root := t.Context(), seedRoot(t)
+	interruptAt(t, root, "apply", 1)
+	engine := openTest(t, root)
+	engine.tryLock = func(*os.File, bool) (bool, error) { return false, stdErrors.ErrUnsupported }
+	called := false
+	err := engine.Transaction(ctx, txnProject, txnSession, func(memorystorage.Engine) error {
+		called = true
+		return nil
+	})
 	require.ErrorIs(t, err, memorystorage.ErrTransactionsUnsupported)
-	require.ErrorIs(t, err, errInjected)
-	require.NoError(t, engine.root.WriteFile(dir+"/"+sessionKey("any")+journalSuffix, []byte("x"), 0o600))
-	err = engine.withoutLocks(dir, errInjected)
-	require.ErrorIs(t, err, errInjected)
-	require.NotErrorIs(t, err, memorystorage.ErrTransactionsUnsupported)
+	require.ErrorIs(t, err, stdErrors.ErrUnsupported)
+	require.False(t, called)
+	require.NoError(t, engine.Write(ctx, txnProject, txnRoot+"latest", "newer", memorystorage.WriteModeTruncate, 0))
+	body, err := engine.Read(ctx, txnProject, txnRoot+"log", 0, -1)
+	require.NoError(t, err)
+	require.Equal(t, "zero\n", body)
+
+	require.NoError(t, recoverSession(ctx, t, root))
+	want := stateBefore()
+	want["memory/s/latest"], want["memory/s/deep/one"] = "newer", "/"
+	require.Equal(t, want, tree(t, filepath.Join(root, txnProject)))
+	requireNoControlFiles(t, root)
 }
 
 // TestAliasedTargetsAreRejected prevents a lost append when two names share one

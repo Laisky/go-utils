@@ -13,8 +13,10 @@ import (
 	"time"
 
 	"github.com/Laisky/errors/v2"
+	"github.com/Laisky/zap"
 
 	memorystorage "github.com/Laisky/go-utils/v6/agents/memory/storage"
+	"github.com/Laisky/go-utils/v6/log"
 )
 
 // errLocksUnsupported marks a failure to lock because locks do not exist here.
@@ -38,8 +40,8 @@ type scope struct {
 	dir     string // Control directory of the project.
 	journal string // Journal of the owned session; empty for a whole project.
 	locks   []*os.File
-	// readOnly explains why no lock could be created. Such a scope has no
-	// pending journal and permits only reads.
+	// readOnly explains why no lock could be created. Such a scope permits only
+	// reads, and cannot finish a pending transaction.
 	readOnly error
 }
 
@@ -107,15 +109,11 @@ func (engine *Engine) lockScope(ctx context.Context, project, key string) (held 
 		exclusive := index == len(names)-1
 		if err = engine.lockFile(ctx, held, name, exclusive); err != nil {
 			if errors.Is(err, errLocksUnsupported) {
-				err = engine.withoutLocks(held.dir, err)
+				// This is safe while a journal is pending. If files change without
+				// locks, recovery finds that the journal is out of date.
+				err = errors.Join(errors.WithStack(memorystorage.ErrTransactionsUnsupported), err)
 			}
 			return held, err
-		}
-	}
-	if held.readOnly != nil && held.journal != "" {
-		if _, statErr := engine.root.Lstat(held.journal); !errors.Is(statErr, fs.ErrNotExist) {
-			return held, errors.Wrap(errors.Join(held.readOnly, statErr),
-				"a pending memory transaction needs write access to the storage root")
 		}
 	}
 	return held, nil
@@ -141,7 +139,7 @@ func (engine *Engine) lockFile(ctx context.Context, held *scope, name string, ex
 		if err = ctx.Err(); err != nil {
 			return errors.Wrap(err, "wait for memory lock")
 		}
-		locked, lockErr := tryLock(file, exclusive)
+		locked, lockErr := engine.tryLock(file, exclusive)
 		if errors.Is(lockErr, stdErrors.ErrUnsupported) {
 			return errors.Join(errors.WithStack(errLocksUnsupported), lockErr)
 		}
@@ -158,17 +156,6 @@ func (engine *Engine) lockFile(ctx context.Context, held *scope, name string, ex
 		case <-timer.C:
 		}
 	}
-}
-
-// withoutLocks returns the error for a platform or filesystem without suitable
-// locks. A journal in the project shows that transactions were used where locks
-// work. Falling back to independent writes could then damage committed data.
-func (engine *Engine) withoutLocks(dir string, cause error) error {
-	names, err := engine.journals(dir)
-	if err != nil || len(names) > 0 {
-		return errors.Wrap(errors.Join(cause, err), "a pending memory transaction needs file locks")
-	}
-	return errors.Join(errors.WithStack(memorystorage.ErrTransactionsUnsupported), cause)
 }
 
 // release drops the locks in reverse order. Closing a file always ends its lock,
@@ -221,7 +208,8 @@ func (engine *Engine) lockMutation(ctx context.Context, project, storagePath str
 // transaction passes the key of its own session, which it has locked and
 // recovered already. Waiting for another session cannot deadlock: its journal
 // exists only while its owner commits, and an owner that commits no longer waits
-// for anyone.
+// for anyone. If a transaction cannot be completed, the read returns what is
+// stored, as in earlier versions.
 func (engine *Engine) settle(ctx context.Context, project, storagePath, own string) error {
 	session, _ := scopeOf(storagePath)
 	if session == "" || !isProject(project) || sessionKey(session) == own {
@@ -258,14 +246,18 @@ func (engine *Engine) settleTree(ctx context.Context, project, storagePath, own 
 	return nil
 }
 
-// settleKey locks one session and completes its pending transaction.
+// settleKey locks one session and completes its pending transaction if possible.
 func (engine *Engine) settleKey(ctx context.Context, project, key string) error {
 	held, err := engine.lockScope(ctx, project, key)
-	if err != nil {
-		return errors.Wrap(err, "coordinate memory storage read")
+	if err == nil {
+		err = engine.recoverScope(ctx, held)
+		held.release()
 	}
-	defer held.release()
-	return engine.recoverScope(ctx, held)
+	if err != nil && ctx.Err() == nil {
+		log.Shared.Debug("memory is read before its pending transaction is applied", zap.Error(err))
+		return nil
+	}
+	return errors.Wrap(err, "coordinate memory storage read")
 }
 
 // journals returns the names of the journals in a project's control directory.
