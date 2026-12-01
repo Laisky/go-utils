@@ -25,8 +25,7 @@ This manual is for end users and integrators who want to call `file_stat`, `file
     - [5.4 `file_list`](#54-file_list)
     - [5.5 `file_search`](#55-file_search)
     - [5.6 `file_delete`](#56-file_delete)
-      - [Example A: delete one file](#example-a-delete-one-file)
-      - [Example B: recursively delete a directory](#example-b-recursively-delete-a-directory)
+      - [Example: delete one file](#example-delete-one-file)
   - [6. Common error codes](#6-common-error-codes)
   - [7. Minimal end-to-end flow](#7-minimal-end-to-end-flow)
   - [8. Integration best practices](#8-integration-best-practices)
@@ -39,7 +38,7 @@ You can:
 
 - Read and write files under a specific `project` (text content, `utf-8`).
 - Browse directories (directories are logical/implicit).
-- Delete a file or a directory subtree.
+- Delete files, each at its current version.
 - Search indexed file content with `file_search`.
 
 ## 2. Quick start (5 minutes)
@@ -161,8 +160,12 @@ mcp_call() {
 
 Write or update a file.
 
-- Required: `project`, `path`, `content`
+- Required: `project`, `path`, `content`, and exactly one precondition:
+  - `create_only: true`: the file must not exist
+  - `expected_version`: the file's current version, from `file_read`, `file_stat` or the last write
 - Optional: `content_encoding`, `offset`, `mode`
+- Every mode needs a precondition, including `APPEND`. A request without one fails with `PRECONDITION_REQUIRED`.
+- Go clients of this module send preconditions automatically. Use `files.VersionedStorage` to control them.
 - `mode`:
   - `APPEND` (default): always writes at EOF
   - `OVERWRITE`: writes from `offset` without truncating tail bytes
@@ -181,7 +184,8 @@ mcp_call '{
 			"project":"demo",
 			"path":"/docs/readme.txt",
 			"content":"Hello FileIO\n",
-			"mode":"APPEND"
+			"mode":"APPEND",
+			"create_only":true
 		}
 	}
 }'
@@ -201,7 +205,8 @@ mcp_call '{
 			"path":"/docs/readme.txt",
 			"content":"MCP",
 			"mode":"OVERWRITE",
-			"offset":6
+			"offset":6,
+			"expected_version":"<VERSION_FROM_FILE_READ>"
 		}
 	}
 }'
@@ -210,7 +215,7 @@ mcp_call '{
 Success response example:
 
 ```json
-{ "bytes_written": 4 }
+{ "bytes_written": 3, "version": "76c3e40a3c4b4f5d9c2617d1b8094593:2" }
 ```
 
 ### 5.2 `file_read`
@@ -365,14 +370,14 @@ Response example:
 
 ### 5.6 `file_delete`
 
-Delete a file or directory subtree.
+Delete one file at its current version.
 
-- Required: `project`
-- Optional:
-  - `path`: target path
-  - `recursive`: required for non-empty directory deletion
+- Required: `project`, `path`, `expected_version` (from `file_read` or `file_stat`)
+- A version protects only its own file, so directories cannot be deleted
+  directly. List the files and delete each one with its own version. Other
+  clients can see the intermediate states.
 
-#### Example A: delete one file
+#### Example: delete one file
 
 ```bash
 mcp_call '{
@@ -384,25 +389,7 @@ mcp_call '{
 		"arguments":{
 			"project":"demo",
 			"path":"/docs/readme.txt",
-			"recursive":false
-		}
-	}
-}'
-```
-
-#### Example B: recursively delete a directory
-
-```bash
-mcp_call '{
-	"jsonrpc":"2.0",
-	"id":108,
-	"method":"tools/call",
-	"params":{
-		"name":"file_delete",
-		"arguments":{
-			"project":"demo",
-			"path":"/docs",
-			"recursive":true
+			"expected_version":"<VERSION_FROM_FILE_READ>"
 		}
 	}
 }'
@@ -411,7 +398,7 @@ mcp_call '{
 Success response example:
 
 ```json
-{ "deleted_count": 3 }
+{ "deleted_count": 1 }
 ```
 
 > Root deletion is not allowed (`path=""` returns `PERMISSION_DENIED`).
@@ -427,6 +414,9 @@ Success response example:
 - `PERMISSION_DENIED`: missing permission or forbidden operation (for example root delete)
 - `PAYLOAD_TOO_LARGE`: write payload exceeds limit
 - `QUOTA_EXCEEDED`: project storage quota exceeded
+- `INVALID_ARGUMENT`: malformed or contradictory argument, such as an invalid version
+- `PRECONDITION_REQUIRED`: a write or delete had no version precondition; nothing changed
+- `VERSION_CONFLICT`: the file changed or was deleted; nothing changed. Read it again and recompute the change before retrying.
 - `RESOURCE_BUSY`: lock timeout under concurrent mutations; retry later
 - `SEARCH_BACKEND_ERROR`: search backend unavailable or disabled
 
@@ -434,9 +424,9 @@ Success response example:
 
 ```bash
 # 1) Write
-mcp_call '{"jsonrpc":"2.0","id":201,"method":"tools/call","params":{"name":"file_write","arguments":{"project":"demo","path":"/quick/start.txt","content":"hello"}}}'
+mcp_call '{"jsonrpc":"2.0","id":201,"method":"tools/call","params":{"name":"file_write","arguments":{"project":"demo","path":"/quick/start.txt","content":"hello","create_only":true}}}'
 
-# 2) Read
+# 2) Read; the response includes the version needed in step 5
 mcp_call '{"jsonrpc":"2.0","id":202,"method":"tools/call","params":{"name":"file_read","arguments":{"project":"demo","path":"/quick/start.txt"}}}'
 
 # 3) List
@@ -446,14 +436,14 @@ mcp_call '{"jsonrpc":"2.0","id":203,"method":"tools/call","params":{"name":"file
 mcp_call '{"jsonrpc":"2.0","id":204,"method":"tools/call","params":{"name":"file_search","arguments":{"project":"demo","query":"hello","limit":5}}}'
 
 # 5) Delete
-mcp_call '{"jsonrpc":"2.0","id":205,"method":"tools/call","params":{"name":"file_delete","arguments":{"project":"demo","path":"/quick/start.txt","recursive":false}}}'
+mcp_call '{"jsonrpc":"2.0","id":205,"method":"tools/call","params":{"name":"file_delete","arguments":{"project":"demo","path":"/quick/start.txt","expected_version":"<VERSION_FROM_STEP_2>"}}}'
 ```
 
 ## 8. Integration best practices
 
 - Always initialize a session and cache `Mcp-Session-Id`.
 - Parse error JSON by `code` and branch your retry/fallback logic.
-- For write retries, use an idempotent pattern (for example `file_stat` + conditional write).
+- If a write's response is lost, repeat the identical request with the same precondition. It cannot be applied twice. A `VERSION_CONFLICT` then means that either your first attempt or another client changed the file, so read it to find out.
 - For `file_search`, allow a short delay after writes for indexing visibility.
 
 If you want, I can also add a compact ~30-line Bash wrapper that handles session bootstrap and unified error parsing automatically.
