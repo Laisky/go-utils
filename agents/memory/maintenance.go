@@ -9,8 +9,10 @@ import (
 	"time"
 
 	"github.com/Laisky/errors/v2"
+	"github.com/Laisky/zap"
 
 	storageengine "github.com/Laisky/go-utils/v6/agents/memory/storage"
+	"github.com/Laisky/go-utils/v6/log"
 )
 
 // RunMaintenance runs compaction, retention sweeping, and summary refresh for one session.
@@ -243,7 +245,52 @@ func parseRawShardDate(filePath string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
+// recordExpiry returns the expiry time of one stored fact line. Only that field has
+// to be readable, so damage to another field cannot keep expired data. ok is false
+// if the line has no readable expiry time.
+func recordExpiry(line string) (expiry time.Time, ok bool) {
+	var record struct {
+		ExpiresAt string `json:"expires_at"`
+	}
+	if err := json.Unmarshal([]byte(line), &record); err != nil {
+		return time.Time{}, false
+	}
+	expiry, err := time.Parse(time.RFC3339, record.ExpiresAt)
+	return expiry, err == nil
+}
+
+// sweepTierShard selects the lines of one tier shard that have not expired.
+//
+// Parameters:
+//   - now: The current UTC time.
+//   - body: The content of the shard.
+//   - due: Whether the last normal record of the shard would have expired.
+//
+// Returns:
+//   - The kept lines, byte for byte. A line that cannot be decoded and has no
+//     readable expiry time is kept until due, and then for as long as the shard
+//     has a record that expires later, for example because the retention period
+//     was longer before. A fact without an expiry time is always kept.
+//   - The number of removed lines, and how many of them could not be decoded and
+//     had no readable expiry time.
+func sweepTierShard(now time.Time, body string, due bool) (kept string, removed, damaged int) {
+	active := false
+	kept, removed = filterJSONL(body, func(line string) bool {
+		expiry, ok := recordExpiry(line)
+		active = active || ok && expiry.After(now)
+		return !ok || expiry.After(now)
+	})
+	if due && !active {
+		kept, damaged = filterJSONL(kept, func(line string) bool {
+			var fact MemoryFact
+			return json.Unmarshal([]byte(line), &fact) == nil
+		})
+	}
+	return kept, removed + damaged, damaged
+}
+
 // sweepExpiredTierFacts removes expired records from a specific tier and rewrites affected shards.
+// See sweepTierShard for records that cannot be decoded.
 func (engine *StandardEngine) sweepExpiredTierFacts(ctx context.Context, project, sessionID, tier string) error {
 	fileInfos, err := engine.listFiles(ctx, project, tierRootPath(sessionID, tier), ".jsonl")
 	if err != nil {
@@ -252,38 +299,35 @@ func (engine *StandardEngine) sweepExpiredTierFacts(ctx context.Context, project
 
 	now := engine.conf.TimeNow().UTC()
 	for _, info := range fileInfos {
-		facts, readErr := engine.loadFactsFromFile(ctx, project, info.Path)
+		body, _, readErr := engine.readJSONL(ctx, project, info.Path)
 		if readErr != nil {
 			return errors.Wrapf(readErr, "load tier file %s", info.Path)
 		}
 
-		active := make([]MemoryFact, 0, len(facts))
-		for _, fact := range facts {
-			if isFactExpired(now, fact) {
-				continue
-			}
-			active = append(active, fact)
-		}
-
-		if len(active) == len(facts) {
+		// All records of one day get the same expiry time, and it is the latest for
+		// the last day of the shard.
+		lastDay, known := tierShardLastDay(sessionID, tier, info.Path)
+		due := known && isFactExpired(now, applyTierPolicy(lastDay, engine.conf, MemoryFact{Tier: tier}))
+		kept, removed, damaged := sweepTierShard(now, body, due)
+		if removed == 0 {
 			continue
 		}
-		if len(active) == 0 {
+		if damaged > 0 {
+			log.Shared.Info("removing expired memory records that cannot be decoded",
+				zap.String("tier", tier), zap.Int("records", damaged))
+		}
+		if kept == "" {
 			if delErr := engine.storage.Delete(ctx, project, info.Path, false); delErr != nil {
 				return errors.Wrapf(delErr, "delete expired tier file %s", info.Path)
 			}
 			continue
 		}
 
-		body, marshalErr := marshalFacts(active)
-		if marshalErr != nil {
-			return errors.Wrapf(marshalErr, "marshal active facts for %s", info.Path)
-		}
 		if writeErr := engine.storage.Write(
 			ctx,
 			project,
 			info.Path,
-			body,
+			kept,
 			storageengine.WriteModeTruncate,
 			0,
 		); writeErr != nil {

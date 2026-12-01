@@ -236,6 +236,7 @@ func (engine *StandardEngine) compactBeforeTurnContext(
 }
 
 // compactRuntimeContext compacts runtime context and writes compact events when context grows too large.
+// Lines of the runtime context that cannot be decoded are not part of events, and are kept.
 func (engine *StandardEngine) compactRuntimeContext(
 	ctx context.Context,
 	project, sessionID string,
@@ -273,12 +274,20 @@ func (engine *StandardEngine) compactRuntimeContext(
 	if err != nil {
 		return errors.Wrap(err, "marshal compacted context")
 	}
+	stored, _, err := engine.readJSONL(ctx, project, runtimeContextPath(sessionID))
+	if err != nil {
+		return errors.Wrap(err, "read runtime context before compaction")
+	}
+	undecodable, _ := filterJSONL(stored, func(line string) bool {
+		var event LogEvent
+		return json.Unmarshal([]byte(line), &event) != nil
+	})
 
 	if err = engine.storage.Write(
 		ctx,
 		project,
 		runtimeContextPath(sessionID),
-		body,
+		undecodable+body,
 		storageengine.WriteModeTruncate,
 		0,
 	); err != nil {

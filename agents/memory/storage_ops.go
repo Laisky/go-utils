@@ -33,19 +33,33 @@ func (engine *StandardEngine) appendJSONL(ctx context.Context, project, filePath
 	return nil
 }
 
-// loadJSONL loads one JSONL file and returns non-empty lines while handling missing files.
-func (engine *StandardEngine) loadJSONL(ctx context.Context, project, filePath string) ([]string, error) {
+// readJSONL returns the exact content of one JSONL file and whether the file exists.
+func (engine *StandardEngine) readJSONL(
+	ctx context.Context, project, filePath string,
+) (body string, exists bool, err error) {
 	info, err := engine.storage.Stat(ctx, project, filePath)
 	if err != nil {
-		return nil, errors.Wrap(err, "stat file")
+		return "", false, errors.Wrap(err, "stat file")
 	}
 	if !info.Exists || info.Type != storageengine.FileTypeFile {
-		return nil, nil
+		return "", false, nil
 	}
 
-	body, err := engine.storage.Read(ctx, project, filePath, 0, -1)
+	body, err = engine.storage.Read(ctx, project, filePath, 0, -1)
 	if err != nil {
-		return nil, errors.Wrap(err, "read file")
+		return "", false, errors.Wrap(err, "read file")
+	}
+
+	return body, true, nil
+}
+
+// loadJSONL loads one JSONL file and returns non-empty lines while handling missing files.
+// Callers skip lines that they cannot decode, so never rewrite a file from decoded
+// records alone. Use readJSONL and filterJSONL for that.
+func (engine *StandardEngine) loadJSONL(ctx context.Context, project, filePath string) ([]string, error) {
+	body, exists, err := engine.readJSONL(ctx, project, filePath)
+	if err != nil || !exists {
+		return nil, err
 	}
 
 	return parseJSONLLines(body), nil
