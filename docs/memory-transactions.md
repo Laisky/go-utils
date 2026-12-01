@@ -315,4 +315,14 @@ persisted state:
 go test -race ./agents/...
 ```
 
+The original reproductions of issue #145 are kept unchanged, behind the
+`memory_integrity_repro` build tag. **They still fail**, because their custom
+storage and their server without file versions have no transactions, so they keep
+the previous behavior. The tests above cover the same failures on the default
+storage, and pass:
+
+```sh
+go test -tags memory_integrity_repro -run '^TestAfterTurnRecovery' ./agents/memory
+```
+
 On Unix, run the tests as a nonroot user. The permission tests are skipped as root.
