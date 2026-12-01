@@ -261,6 +261,50 @@ func TestLostCommitUsesCurrentJournal(t *testing.T) {
 	}
 }
 
+// TestJournalOfAnotherProjectIsRejected copies an unfinished commit to a project
+// whose name differs only in case. A server can treat the two names as separate
+// projects, so the commit must not be applied there.
+func TestJournalOfAnotherProjectIsRejected(t *testing.T) {
+	server := seedServer(t)
+	other := strings.ToUpper(testProject)
+	var dead atomic.Bool
+	server.Fault = func(_ context.Context, call fileiotest.Call) error {
+		if call.Applied && strings.Contains(call.Content, `"state":"committed"`) {
+			dead.Store(true)
+			return errClientDied
+		}
+		return nil
+	}
+	owner := newClient(t, server, fastOptions, func(string) error {
+		if dead.Load() {
+			return errClientDied
+		}
+		return nil
+	})
+	require.Error(t, owner.Transaction(t.Context(), other, testSession, func(view storage.Engine) error {
+		return view.Write(t.Context(), other, testRoot+"secret", "other project", storage.WriteModeTruncate, 0)
+	}))
+	require.True(t, dead.Load())
+	server.Fault = nil
+
+	store, err := files.NewMCPStorage(files.MCPStorageConfig{Caller: server})
+	require.NoError(t, err)
+	controls := server.Snapshot(other, "/.memory-txn/")
+	require.Len(t, controls, 1)
+	for path, body := range controls {
+		require.Contains(t, body, `"state":"committed"`)
+		require.NoError(t, store.Write(t.Context(), testProject, path, body, storage.WriteModeTruncate, 0))
+	}
+	before := server.Snapshot(testProject, "/")
+	require.ErrorContains(t, transfer(t.Context(), newClient(t, server, fastOptions, nil), "one"), "another project")
+	require.Equal(t, before, server.Snapshot(testProject, "/"))
+
+	// Its own project can still finish it.
+	require.NoError(t, newClient(t, server, fastOptions, nil).Transaction(
+		t.Context(), other, testSession, func(storage.Engine) error { return nil }))
+	require.Equal(t, "other project", server.Snapshot(other, testRoot)[testRoot+"secret"])
+}
+
 // TestCompetingClientsMoveAppendOnce has several clients finish a transaction
 // whose append must move behind another program's text.
 func TestCompetingClientsMoveAppendOnce(t *testing.T) {

@@ -135,6 +135,7 @@
     "package": "./agents/memory/internal/remote",
     "tests": [
       "TestLostCommitUsesCurrentJournal",
+      "TestJournalOfAnotherProjectIsRejected",
       "TestStaleOwnerIsFenced",
       "TestActiveOwnerRenewsLease",
       "TestDelayedCommitCannotLandAfterAbort",

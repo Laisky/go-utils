@@ -21,8 +21,10 @@ func (engine *Engine) finish(ctx context.Context, target session, current contro
 		if err != nil {
 			return errors.Wrap(err, "read committed memory transaction")
 		}
-		if record.ID != current.ID || record.Session != target.name {
-			return errors.New("committed memory transaction belongs to another session")
+		// Decode accepts another spelling of the project, which can be the same
+		// local directory. On a server, it can be a different project.
+		if record.ID != current.ID || record.Project != target.project || record.Session != target.name {
+			return errors.New("committed memory transaction belongs to another project or session")
 		}
 		result, err := engine.applyAll(ctx, target, version, record)
 		switch {
