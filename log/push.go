@@ -86,6 +86,27 @@ func NewPusherHTTPSender(
 	}
 }
 
+// NewPusherHTTPSOnlySender creates an HTTP log sender that requires an absolute
+// HTTPS endpoint without URL user information and refuses all HTTP redirects.
+// It preserves the supplied client's transport, TLS verification, cookie jar
+// and timeout without modifying the client. Supply only trusted transports
+// that perform TLS verification. The headers map is copied at construction.
+func NewPusherHTTPSOnlySender(
+	httpcli *http.Client,
+	remoteEndpoint string,
+	headers map[string]string,
+) (*PusherHTTPSender, error) {
+	client, err := httpsOnlyHTTPClient(httpcli, remoteEndpoint)
+	if err != nil {
+		return nil, err
+	}
+	return &PusherHTTPSender{
+		httpcli:        client,
+		remoteEndpoint: remoteEndpoint,
+		headers:        maps.Clone(headers),
+	}, nil
+}
+
 // Send send log to remote
 func (s *PusherHTTPSender) Send(ctx context.Context, content []byte) (err error) {
 	if ctx == nil {

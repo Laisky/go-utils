@@ -56,6 +56,7 @@ type Alert struct {
 // alertOption holds configuration options for the Alert hook.
 type alertOption struct {
 	httpClient *http.Client
+	httpsOnly  bool
 	// encFactory permits deterministic encoder-failure testing without shared encoder state.
 	encFactory  func() zapcore.Encoder
 	level       zapcore.LevelEnabler
@@ -106,7 +107,8 @@ func WithAlertHookLevel(level zapcore.Level) AlertOption {
 
 // WithAlertHTTPClient uses client as configured for alert delivery without mutating it.
 // A nil client retains the default client. Transport, redirects, cookies and TLS
-// remain caller-controlled; the per-request alert timeout and cancellation still apply.
+// remain caller-controlled unless WithAlertHTTPSOnly is used, which overrides
+// redirects on a private client copy. The per-request timeout and cancellation still apply.
 // GraphQL reads at most 1 MiB of the final response after transport
 // decompression. net/http redirect handling, caller redirect callbacks and
 // buffering within a custom transport are outside that limit.
@@ -114,6 +116,17 @@ func WithAlertHookLevel(level zapcore.Level) AlertOption {
 func WithAlertHTTPClient(client *http.Client) AlertOption {
 	return func(o *alertOption) error {
 		o.httpClient = client
+		return nil
+	}
+}
+
+// WithAlertHTTPSOnly requires an absolute HTTPS alert endpoint without URL
+// user information and refuses all HTTP redirects. It never mutates a caller's
+// client; the configured transport, TLS verification, cookie jar and timeout
+// still apply. Supply only trusted transports that perform TLS verification.
+func WithAlertHTTPSOnly() AlertOption {
+	return func(o *alertOption) error {
+		o.httpsOnly = true
 		return nil
 	}
 }
@@ -185,18 +198,25 @@ func NewAlert(ctx context.Context, pushAPI string,
 		return nil, errors.Wrap(err, "apply alert options")
 	}
 
+	client := opt.httpClient
+	if client == nil {
+		client = &http.Client{Timeout: opt.timeout}
+	}
+	if opt.httpsOnly {
+		client, err = httpsOnlyHTTPClient(client, pushAPI)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	ctx, cancel := context.WithCancel(ctx)
 	a = &Alert{
 		alertOption: opt,
+		client:      client,
 		stopChan:    make(chan struct{}),
 		senderChan:  make(chan *alertMsg, defaultAlertPusherBufSize),
 		pushAPI:     pushAPI,
 		ctx:         ctx, cancel: cancel, done: make(chan struct{}),
-	}
-
-	a.client = opt.httpClient
-	if a.client == nil {
-		a.client = &http.Client{Timeout: a.timeout}
 	}
 
 	go a.runSender(ctx)
