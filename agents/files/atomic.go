@@ -32,6 +32,7 @@ type AtomicMutation struct {
 	Operation string `json:"operation"`
 	Content   string `json:"content"`
 	Offset    int64  `json:"offset"`
+	Optional  bool   `json:"optional,omitempty"`
 }
 
 // AtomicStorage is an optional storage capability. The snapshot is physical, not

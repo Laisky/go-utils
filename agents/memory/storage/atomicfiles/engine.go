@@ -63,9 +63,9 @@ func (e *Engine) Transaction(ctx context.Context, project, session string, fn fu
 		return nil
 	}})
 	defer view.Close()
-	// Hide WriteOptional. Telemetry is committed independently by the memory
-	// engine, so accepting required changes never depends on its quota.
-	if err := fn(plainView{view}); err != nil {
+	// The server isolates optional writes inside the same database transaction.
+	// Committing telemetry later could recreate files after a session deletion.
+	if err := fn(view); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
@@ -78,7 +78,9 @@ func (e *Engine) Transaction(ctx context.Context, project, session string, fn fu
 		if change.Kind == txn.KindWrite {
 			verb = "truncate"
 		}
-		ops = append(ops, files.AtomicMutation{Path: change.Path, Operation: verb, Content: change.Data})
+		ops = append(ops, files.AtomicMutation{
+			Path: change.Path, Operation: verb, Content: change.Data, Optional: change.Optional,
+		})
 	}
 	id, err := txn.NewID()
 	if err != nil {
@@ -87,8 +89,6 @@ func (e *Engine) Transaction(ctx context.Context, project, session string, fn fu
 	err = e.store.CommitAtomic(ctx, project, root, metadata.Revision, id, ops)
 	return errors.Wrap(err, "commit FileIO transaction")
 }
-
-type plainView struct{ storage.Engine }
 
 type snapshot struct {
 	files.AtomicStorage // search remains an optional, committed retrieval hint
