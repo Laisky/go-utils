@@ -11,7 +11,7 @@ import (
 
 	"github.com/Laisky/errors/v2"
 
-	memorystorage "github.com/Laisky/go-utils/v6/agents/memory/storage"
+	memorystorage "github.com/Laisky/go-utils/v7/agents/memory/storage"
 )
 
 // Search finds case-insensitive substrings under pathPrefix. In addition to the

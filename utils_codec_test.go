@@ -8,8 +8,8 @@ import (
 	"github.com/Laisky/zap"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/go-utils/v6/json"
-	"github.com/Laisky/go-utils/v6/log"
+	"github.com/Laisky/go-utils/v7/json"
+	"github.com/Laisky/go-utils/v7/log"
 )
 
 // TestJSON verifies that the json package round-trips a string through Marshal/Unmarshal and

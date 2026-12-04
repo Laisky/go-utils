@@ -15,7 +15,7 @@ import (
 	"github.com/fsnotify/fsnotify"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/go-utils/v6/log"
+	"github.com/Laisky/go-utils/v7/log"
 )
 
 // TestCopyFile verifies CopyFile end to end: copying a nonexistent source fails, copying to a new

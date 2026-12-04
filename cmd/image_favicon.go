@@ -16,9 +16,9 @@ import (
 	"github.com/nfnt/resize"
 	"github.com/spf13/cobra"
 
-	gutils "github.com/Laisky/go-utils/v6"
-	"github.com/Laisky/go-utils/v6/internal/fileguard"
-	glog "github.com/Laisky/go-utils/v6/log"
+	gutils "github.com/Laisky/go-utils/v7"
+	"github.com/Laisky/go-utils/v7/internal/fileguard"
+	glog "github.com/Laisky/go-utils/v7/log"
 
 	_ "image/gif"
 	_ "image/jpeg"

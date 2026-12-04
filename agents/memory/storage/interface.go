@@ -3,7 +3,7 @@ package storage
 import (
 	"context"
 
-	"github.com/Laisky/go-utils/v6/agents/files"
+	"github.com/Laisky/go-utils/v7/agents/files"
 )
 
 // WriteMode defines how file content is written by storage engines.

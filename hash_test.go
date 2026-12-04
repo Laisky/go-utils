@@ -18,7 +18,7 @@ import (
 	"github.com/cespare/xxhash"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/go-utils/v6/log"
+	"github.com/Laisky/go-utils/v7/log"
 )
 
 const (

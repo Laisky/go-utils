@@ -9,7 +9,7 @@ import (
 
 	"github.com/Laisky/errors/v2"
 
-	"github.com/Laisky/go-utils/v6/internal/fileguard"
+	"github.com/Laisky/go-utils/v7/internal/fileguard"
 )
 
 type rotationWriter struct {

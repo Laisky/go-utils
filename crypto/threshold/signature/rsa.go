@@ -5,11 +5,13 @@ import (
 	"crypto/rsa"
 	"io"
 
+	"github.com/Laisky/go-utils/v7/internal/cryptowarn"
+
 	"github.com/Laisky/errors/v2"
 	"github.com/niclabs/tcrsa"
 
-	gutils "github.com/Laisky/go-utils/v6"
-	gcrypto "github.com/Laisky/go-utils/v6/crypto"
+	gutils "github.com/Laisky/go-utils/v7"
+	gcrypto "github.com/Laisky/go-utils/v7/crypto"
 )
 
 // minRSAPublicKeyBits is the minimum accepted RSA modulus size for threshold
@@ -76,6 +78,7 @@ func NewKeyShares(total, threshold int,
 			"generated RSA modulus %d bits is smaller than minimum %d bits", bits, minRSAPublicKeyBits)
 	}
 
+	cryptowarn.Warn(cryptowarn.ThresholdRSA, cryptowarn.KeyGeneration, keyMeta.PublicKey.N.BitLen())
 	return keyShares, keyMeta, nil
 }
 
@@ -120,6 +123,7 @@ func SignBySHA256(content io.Reader,
 		return nil, errors.Wrap(err, "join signature")
 	}
 
+	cryptowarn.Warn(cryptowarn.ThresholdRSA, cryptowarn.Signing, keyMeta.PublicKey.N.BitLen())
 	return signature, nil
 }
 
@@ -143,5 +147,6 @@ func VerifyBySHA256(content io.Reader, pubkey *rsa.PublicKey, signature []byte) 
 		return errors.Wrap(err, "verify by pubkey")
 	}
 
+	cryptowarn.Warn(cryptowarn.ThresholdRSA, cryptowarn.Verification, pubkey.N.BitLen())
 	return nil
 }

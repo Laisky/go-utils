@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	gutils "github.com/Laisky/go-utils/v6"
+	gutils "github.com/Laisky/go-utils/v7"
 )
 
 // Test_removeDuplicate runs removeDuplicate in non-dry mode ten times in parallel, each on a fresh temporary

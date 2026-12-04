@@ -3,7 +3,7 @@
 `cmd/gutils` builds the `gutils` executable. Install it with:
 
 ```sh
-go install github.com/Laisky/go-utils/v6/cmd/gutils@latest
+go install github.com/Laisky/go-utils/v7/cmd/gutils@latest
 ```
 
 This guide describes the current `v6` branch; a published version may lag it.
@@ -18,7 +18,7 @@ Append exported Cobra commands to your application's root command:
 package main
 
 import (
-	gcmd "github.com/Laisky/go-utils/v6/cmd"
+	gcmd "github.com/Laisky/go-utils/v7/cmd"
 	"github.com/spf13/cobra"
 )
 

@@ -12,13 +12,15 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/Laisky/go-utils/v7/internal/cryptowarn"
+
 	"github.com/Laisky/errors/v2"
 	"github.com/Laisky/zap"
 	"github.com/emmansun/gmsm/smx509"
 	"golang.org/x/crypto/cryptobyte"
 	cryptobyte_asn1 "golang.org/x/crypto/cryptobyte/asn1"
 
-	glog "github.com/Laisky/go-utils/v6/log"
+	glog "github.com/Laisky/go-utils/v7/log"
 )
 
 const (
@@ -262,5 +264,6 @@ func (t *Tongsuo) SignX509CRLDER(ctx context.Context,
 	glog.Shared.Debug("signed crl with tongsuo",
 		zap.String("signature_algorithm", alg.Algorithm.String()),
 		zap.Int("revoked_entries", len(input.RevokedCertificateEntries)))
+	warnTongsuoPublicKey(pub, cryptowarn.CRLIssuance, 0)
 	return signed, nil
 }

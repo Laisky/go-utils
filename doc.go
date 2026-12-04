@@ -1,18 +1,18 @@
 // Package utils provides reusable Go building blocks for cryptography,
 // concurrency, file operations, networking, caching, and rate limiting.
 //
-// Requires Go 1.26.0 or later. Use a security-patched toolchain.
+// Requires Go 1.27.0 or later. Use a security-patched toolchain.
 // Licensed under the MIT License.
 //
 // # Installation
 //
 // Use as a library:
 //
-//	go get github.com/Laisky/go-utils/v6@latest
+//	go get github.com/Laisky/go-utils/v7@latest
 //
 // Use the CLI tool:
 //
-//	go install github.com/Laisky/go-utils/v6/cmd/gutils@latest
+//	go install github.com/Laisky/go-utils/v7/cmd/gutils@latest
 //
 // All v6 import paths include /v6. The v6 development branch may contain APIs
 // not yet included in a release; pin a tested tag or reviewed commit rather
@@ -22,14 +22,14 @@
 //
 // Import the root package for common utilities:
 //
-//	import gutils "github.com/Laisky/go-utils/v6"
+//	import gutils "github.com/Laisky/go-utils/v7"
 //
 // Import subpackages for domain-specific functionality:
 //
 //	import (
-//	    "github.com/Laisky/go-utils/v6/crypto"
-//	    "github.com/Laisky/go-utils/v6/log"
-//	    "github.com/Laisky/go-utils/v6/jwt"
+//	    "github.com/Laisky/go-utils/v7/crypto"
+//	    "github.com/Laisky/go-utils/v7/log"
+//	    "github.com/Laisky/go-utils/v7/jwt"
 //	)
 //
 // See the [package guide] for usage recipes, imports, lifecycle requirements,
@@ -69,34 +69,34 @@
 //
 // The library is one Go module containing focused subpackages:
 //
-//   - github.com/Laisky/go-utils/v6/algorithm: generic queues, heaps,
+//   - github.com/Laisky/go-utils/v7/algorithm: generic queues, heaps,
 //     priority queues, skip lists, and array/search helpers.
-//   - github.com/Laisky/go-utils/v6/common: shared numeric/sortable constraints,
+//   - github.com/Laisky/go-utils/v7/common: shared numeric/sortable constraints,
 //     ordering constants, and numeric/formatting helpers.
-//   - github.com/Laisky/go-utils/v6/compress: gzip, parallel gzip, and ZIP
+//   - github.com/Laisky/go-utils/v7/compress: gzip, parallel gzip, and ZIP
 //     operations with configurable output budgets.
-//   - github.com/Laisky/go-utils/v6/counter: atomic counters, speed sampling,
+//   - github.com/Laisky/go-utils/v7/counter: atomic counters, speed sampling,
 //     rotation, and in-process range allocation to child counters.
-//   - github.com/Laisky/go-utils/v6/crypto: AES-GCM, RSA, ECDSA, Ed25519,
+//   - github.com/Laisky/go-utils/v7/crypto: AES-GCM, RSA, ECDSA, Ed25519,
 //     SM2/SM3/SM4, password hashing, HKDF, OTP, and X.509/CSR utilities.
-//   - github.com/Laisky/go-utils/v6/crypto/kms: a key-management interface;
+//   - github.com/Laisky/go-utils/v7/crypto/kms: a key-management interface;
 //     crypto/kms/mem supplies an in-memory implementation, not an HSM.
-//   - github.com/Laisky/go-utils/v6/crypto/threshold/shamir: secret sharing.
-//   - github.com/Laisky/go-utils/v6/crypto/threshold/signature: threshold RSA.
-//   - github.com/Laisky/go-utils/v6/email: SMTP delivery with verified TLS by
+//   - github.com/Laisky/go-utils/v7/crypto/threshold/shamir: secret sharing.
+//   - github.com/Laisky/go-utils/v7/crypto/threshold/signature: threshold RSA.
+//   - github.com/Laisky/go-utils/v7/email: SMTP delivery with verified TLS by
 //     default and explicit transport customization.
-//   - github.com/Laisky/go-utils/v6/gorm: compressed/JSON database fields and
+//   - github.com/Laisky/go-utils/v7/gorm: compressed/JSON database fields and
 //     metadata-first SQL diagnostic logging.
-//   - github.com/Laisky/go-utils/v6/json: JSON helpers, with explicit
+//   - github.com/Laisky/go-utils/v7/json: JSON helpers, with explicit
 //     comment-aware decoding APIs.
-//   - github.com/Laisky/go-utils/v6/jwt: HS256/ES256 signing and verification,
+//   - github.com/Laisky/go-utils/v7/jwt: HS256/ES256 signing and verification,
 //     plus RS256 verification.
-//   - github.com/Laisky/go-utils/v6/log: structured logging built on the
+//   - github.com/Laisky/go-utils/v7/log: structured logging built on the
 //     [Laisky Zap fork], sampling, UTC daily rotation, and retention.
-//   - github.com/Laisky/go-utils/v6/agents/files: MCP FileIO and storage APIs.
-//   - github.com/Laisky/go-utils/v6/agents/memory/storage: a storage contract
+//   - github.com/Laisky/go-utils/v7/agents/files: MCP FileIO and storage APIs.
+//   - github.com/Laisky/go-utils/v7/agents/memory/storage: a storage contract
 //     with local and MCP implementations in its subpackages.
-//   - github.com/Laisky/go-utils/v6/agents/memory: turn preparation and
+//   - github.com/Laisky/go-utils/v7/agents/memory: turn preparation and
 //     persistence, tiered facts, compaction, and maintenance.
 //
 // # CLI Tool (gutils)

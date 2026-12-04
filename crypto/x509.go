@@ -16,8 +16,8 @@ import (
 	"github.com/Laisky/errors/v2"
 	"github.com/Laisky/zap"
 
-	gutils "github.com/Laisky/go-utils/v6"
-	glog "github.com/Laisky/go-utils/v6/log"
+	gutils "github.com/Laisky/go-utils/v7"
+	glog "github.com/Laisky/go-utils/v7/log"
 )
 
 // X509CertSerialNumberGenerator x509 certificate serial number generator
@@ -125,13 +125,12 @@ func Privkey2Signer(privkey crypto.PrivateKey) crypto.Signer {
 	case ed25519.PrivateKey:
 		return privkey
 	default:
-		return nil
+		return asMLDSASigner(privkey)
 	}
 }
 
-// validPrikey checks whether prikey is a private key type this package can sign with, namely
-// *rsa.PrivateKey, *ecdsa.PrivateKey or ed25519.PrivateKey as accepted by Privkey2Signer. It
-// returns nil for a supported key and an error for any other type, including nil.
+// validPrikey checks whether Privkey2Signer accepts prikey on the current Go version.
+// It returns nil for a supported key and an error for any other type, including nil.
 func validPrikey(prikey crypto.PrivateKey) error {
 	if v := Privkey2Signer(prikey); v == nil {
 		return errors.Errorf("not support this type of private key")

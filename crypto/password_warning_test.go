@@ -17,7 +17,7 @@ import (
 	"github.com/Laisky/errors/v2"
 	"github.com/stretchr/testify/require"
 
-	gutils "github.com/Laisky/go-utils/v6"
+	gutils "github.com/Laisky/go-utils/v7"
 )
 
 // TestSecurity42VerificationWarningBudget limits weak-hash warnings independently of the stored work factor.

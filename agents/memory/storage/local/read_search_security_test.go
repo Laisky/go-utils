@@ -12,7 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	storage "github.com/Laisky/go-utils/v6/agents/memory/storage"
+	storage "github.com/Laisky/go-utils/v7/agents/memory/storage"
 )
 
 // TestReadRangeAllocation ensures a one-byte request does not allocate an

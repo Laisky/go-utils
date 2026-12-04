@@ -6,7 +6,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	gutils "github.com/Laisky/go-utils/v6"
+	gutils "github.com/Laisky/go-utils/v7"
 )
 
 // TestEncryptedItem_Marshal_Overflow verifies the DekID length bounds of EncryptedData.Marshal:

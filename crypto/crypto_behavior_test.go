@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	gutils "github.com/Laisky/go-utils/v6"
+	gutils "github.com/Laisky/go-utils/v7"
 )
 
 // TestCryptoBehavior_PasswordHashUnsupportedHasher verifies that PasswordHash

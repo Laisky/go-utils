@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/Laisky/go-utils/v6/json"
+	"github.com/Laisky/go-utils/v7/json"
 )
 
 // TestFlattenMap verifies that FlattenMap rewrites a nested JSON-decoded map in place into "."-joined keys such

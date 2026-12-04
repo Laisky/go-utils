@@ -6,7 +6,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	gcrypto "github.com/Laisky/go-utils/v6/crypto"
+	gcrypto "github.com/Laisky/go-utils/v7/crypto"
 )
 
 // sm4TestLengths lists plaintext sizes covering empty input, partial and exact

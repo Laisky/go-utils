@@ -7,8 +7,8 @@ import (
 
 	"github.com/Laisky/errors/v2"
 
-	"github.com/Laisky/go-utils/v6/agents/files"
-	memorystorage "github.com/Laisky/go-utils/v6/agents/memory/storage"
+	"github.com/Laisky/go-utils/v7/agents/files"
+	memorystorage "github.com/Laisky/go-utils/v7/agents/memory/storage"
 )
 
 // Config controls MCP-backed memory storage engine initialization.

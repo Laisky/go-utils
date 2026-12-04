@@ -10,7 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/go-utils/v6/agents/files"
+	"github.com/Laisky/go-utils/v7/agents/files"
 )
 
 // TestArchiveFailureDoesNotBlockRetention reproduces binary MCP corruption while

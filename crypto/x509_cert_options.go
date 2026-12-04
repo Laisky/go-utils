@@ -134,7 +134,7 @@ func WithX509CertSerialNumGenerator(gen X509CertSerialNumberGenerator) X509CertO
 func WithX509CertKeyUsage(usage ...x509.KeyUsage) X509CertOption {
 	return func(o *x509V3CertOption) error {
 		for i := range usage {
-			o.keyUsage |= usage[i]
+			o.addExplicitKeyUsage(usage[i])
 		}
 
 		return nil

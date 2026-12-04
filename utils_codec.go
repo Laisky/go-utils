@@ -14,7 +14,7 @@ import (
 
 	"github.com/Laisky/errors/v2"
 
-	"github.com/Laisky/go-utils/v6/json"
+	"github.com/Laisky/go-utils/v7/json"
 )
 
 // MD5JSON calculate md5(jsonify(data))

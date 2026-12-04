@@ -3,7 +3,7 @@ package algorithm
 import (
 	"container/heap"
 
-	"github.com/Laisky/go-utils/v6/common"
+	"github.com/Laisky/go-utils/v7/common"
 )
 
 // PriorityQ is a generic priority queue.

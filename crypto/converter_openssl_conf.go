@@ -8,7 +8,7 @@ import (
 
 	"github.com/Laisky/errors/v2"
 
-	gutils "github.com/Laisky/go-utils/v6"
+	gutils "github.com/Laisky/go-utils/v7"
 )
 
 // sanitizeOpensslConfValue strips all control characters (runes < 0x20 and

@@ -14,7 +14,7 @@ import (
 	zap "github.com/Laisky/zap"
 	"github.com/Laisky/zap/zapcore"
 
-	"github.com/Laisky/go-utils/v6/internal/netdiag"
+	"github.com/Laisky/go-utils/v7/internal/netdiag"
 )
 
 // alertMutation defines the GraphQL mutation for sending alerts.

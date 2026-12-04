@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/go-utils/v6/agents/files"
+	"github.com/Laisky/go-utils/v7/agents/files"
 )
 
 // TestSummaryCompatibilityChildLimit preserves the root summary in addition to the requested child limit.

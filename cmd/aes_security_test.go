@@ -11,7 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	gcrypto "github.com/Laisky/go-utils/v6/crypto"
+	gcrypto "github.com/Laisky/go-utils/v7/crypto"
 )
 
 // aesCLITestPassword is a synthetic, human-readable 16-byte test password.

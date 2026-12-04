@@ -4,6 +4,8 @@ import (
 	"crypto/ecdh"
 	"crypto/rand"
 
+	"github.com/Laisky/go-utils/v7/internal/cryptowarn"
+
 	"github.com/Laisky/errors/v2"
 	"github.com/monnand/dhkx"
 )
@@ -98,6 +100,7 @@ func NewDHKX(optfs ...DHKXOptionFunc) (d *DHKX, err error) {
 		return nil, errors.Wrap(err, "generate key")
 	}
 
+	cryptowarn.Warn(cryptowarn.DH, cryptowarn.KeyGeneration, 0)
 	return d, nil
 }
 
@@ -125,6 +128,7 @@ func (d *DHKX) GenerateKey(peerPubKey []byte) ([]byte, error) {
 		return nil, errors.Wrap(err, "compute key")
 	}
 
+	cryptowarn.Warn(cryptowarn.DH, cryptowarn.KeyEstablishment, 0)
 	return k.Bytes(), nil
 }
 
@@ -154,6 +158,7 @@ func NewEcdh(curve ECDSACurve) (ins *ECDH, err error) {
 		return nil, errors.Wrap(err, "generate key")
 	}
 
+	cryptowarn.Warn(cryptowarn.ECDH, cryptowarn.KeyGeneration, 0)
 	return ins, nil
 }
 
@@ -197,5 +202,6 @@ func (e *ECDH) GenerateKey(peerPubKey []byte) (sharekey []byte, err error) {
 		return nil, errors.Wrap(err, "ecdh")
 	}
 
+	cryptowarn.Warn(cryptowarn.ECDH, cryptowarn.KeyEstablishment, 0)
 	return sharekey, nil
 }

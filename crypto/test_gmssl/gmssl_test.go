@@ -9,7 +9,7 @@ import (
 	gmssl "github.com/GmSSL/GmSSL-Go"
 	"github.com/stretchr/testify/require"
 
-	gcrypto "github.com/Laisky/go-utils/v6/crypto"
+	gcrypto "github.com/Laisky/go-utils/v7/crypto"
 )
 
 // Test_HashBySm3 verifies SM3 interoperability: for inputs that cover the empty

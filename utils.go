@@ -17,8 +17,8 @@ import (
 	"go.uber.org/automaxprocs/maxprocs"
 	"golang.org/x/sync/singleflight"
 
-	"github.com/Laisky/go-utils/v6/common"
-	"github.com/Laisky/go-utils/v6/log"
+	"github.com/Laisky/go-utils/v7/common"
+	"github.com/Laisky/go-utils/v7/log"
 )
 
 type jsonT struct {
@@ -28,7 +28,7 @@ type jsonT struct {
 var (
 	// JSON effective json
 	//
-	// Deprecated: use github.com/Laisky/go-utils/v6/json instead
+	// Deprecated: use github.com/Laisky/go-utils/v7/json instead
 	JSON = jsonT{API: jsoniter.ConfigCompatibleWithStandardLibrary}
 
 	internalSFG singleflight.Group

@@ -7,7 +7,7 @@ implementations through cgo:
 - the GmSSL C library, through [GmSSL-Go](https://github.com/GmSSL/GmSSL-Go);
 - the Tongsuo C library, through [tongsuo-go-sdk](https://github.com/Tongsuo-Project/tongsuo-go-sdk).
 
-`go.mod` replaces `github.com/Laisky/go-utils/v6` with `../..`, so the tests
+`go.mod` replaces `github.com/Laisky/go-utils/v7` with `../..`, so the tests
 always exercise the current working tree. Because the module has its own
 `go.mod`, the parent's `go build ./...`, `go vet ./...`, `go test ./...` and
 golangci-lint never include it.
@@ -33,7 +33,7 @@ content is cross-checked with gmsm in the parent module.
 
 ## Prerequisites
 
-- Go 1.26 or newer (matching the parent module) and a C toolchain (cgo).
+- Go 1.27 or newer (matching the parent module) and a C toolchain (cgo).
 - Tongsuo 8.5.x: the `tongsuo` binary on `PATH`, plus its headers and
   `libcrypto` (tested with Tongsuo 8.5.0 installed in `/opt/tongsuo`).
 - GmSSL 3.1.1, the release GmSSL-Go v1.3.1 is built against. Install it into a

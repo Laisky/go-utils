@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/Laisky/errors/v2"
+
+	"github.com/Laisky/go-utils/v7/internal/cryptowarn"
 )
 
 type signCSROption struct {
@@ -17,6 +19,7 @@ type signCSROption struct {
 	notAfter           time.Time
 	isCA               bool
 	keyUsage           x509.KeyUsage
+	explicitKeyUsage   x509.KeyUsage // Caller additions, not inherited defaults.
 	extKeyUsage        []x509.ExtKeyUsage
 	unknownExtKeyUsage []asn1.ObjectIdentifier
 	serialNumber       *big.Int
@@ -216,7 +219,7 @@ func WithX509SignCSRSeriaNumber(serialNumber *big.Int) SignCSROption {
 func WithX509SignCSRKeyUsage(usage ...x509.KeyUsage) SignCSROption {
 	return func(o *signCSROption) error {
 		for i := range usage {
-			o.keyUsage |= usage[i]
+			o.addExplicitKeyUsage(usage[i])
 		}
 
 		return nil
@@ -331,7 +334,18 @@ func newX509CertByCSR(parent *x509.Certificate, prikey crypto.PrivateKey, csrDer
 		return nil, errors.Wrap(err, "verify csr signature")
 	}
 
-	return signAuthenticatedX509CSR(parent, prikey, csr, allowEmptySubject, opts...)
+	certDer, err = signAuthenticatedX509CSR(parent, prikey, csr, allowEmptySubject, opts...)
+	return finishAcceptedX509CSR(csr, certDer, err)
+}
+
+// finishAcceptedX509CSR classifies the verified request only after the entire
+// enrollment succeeds, including endpoint-specific post-issuance authorization.
+// Keep signature validation and its error context at each existing boundary.
+func finishAcceptedX509CSR(csr *x509.CertificateRequest, der []byte, err error) ([]byte, error) {
+	if err == nil {
+		cryptowarn.PublicKey(csr.PublicKey, cryptowarn.CSRVerification, csr.SignatureAlgorithm)
+	}
+	return der, err
 }
 
 // validateX509CSRSigner checks the required parent and private key before issuance.
@@ -362,6 +376,8 @@ func signAuthenticatedX509CSR(parent *x509.Certificate, prikey crypto.PrivateKey
 	certOpts := []X509CertOption{
 		func(o *x509V3CertOption) error {
 			o.allowEmptySubject = allowEmptySubject
+			o.keyUsage |= opt.keyUsage
+			o.explicitKeyUsage |= opt.explicitKeyUsage
 			if allowEmptySubject {
 				o.rawSubject = bytes.Clone(csr.RawSubject)
 			}
@@ -374,7 +390,6 @@ func signAuthenticatedX509CSR(parent *x509.Certificate, prikey crypto.PrivateKey
 		WithX509CertPolicies(opt.policies...),
 		WithX509CertCRLs(opt.crls...),
 		WithX509CertOCSPServers(opt.ocsps...),
-		WithX509CertKeyUsage(opt.keyUsage),
 		WithX509CertExtKeyUsage(opt.extKeyUsage...),
 		WithX509CertUnknownExtKeyUsage(opt.unknownExtKeyUsage...),
 		WithX509CertSeriaNumber(opt.serialNumber),

@@ -2,12 +2,12 @@ name: Test
 
 on:
   push:
-    branches: [v6]
+    branches: [v7]
     paths-ignore:
       - "**/*.md"
       - ".scripts/*.sh"
   pull_request:
-    branches: [v6]
+    branches: [v7]
 
   workflow_dispatch:
 
@@ -37,7 +37,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.26.11'
+          go-version: '1.27.4'
           cache: true
       - name: Check gate failure reporting
         run: python3 -m unittest discover -s .scripts -p test_fast_ci.py -v
@@ -63,9 +63,9 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          # go.mod declares the Go 1.26 floor; pin the patched CI compiler
+          # go.mod declares the Go 1.27 floor; pin the patched CI compiler
           # so a matching older runner tool cache cannot satisfy this selector.
-          go-version: '1.26.11'
+          go-version: '1.27.4'
           cache: true
 
       - name: Check formatting
@@ -100,9 +100,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The module supports every Go 1.26 release and newer; qualify these
-        # explicit patched compilers during dispatch.
-        go: ['1.26.11', '1.27.4']
+        # Test the exact minimum compiler and a patched Go 1.27 release.
+        go: ['1.27.0', '1.27.4']
     steps:
       - uses: actions/checkout@v4
         with:
@@ -143,7 +142,7 @@ jobs:
         run: go test -race -timeout 45m -coverprofile=coverage.txt -covermode=atomic ./...
 
       - name: Upload coverage to Codecov
-        if: ${{ !cancelled() && matrix.go == '1.26.11' }}
+        if: ${{ !cancelled() && matrix.go == '1.27.4' }}
         uses: codecov/codecov-action@v4
         with:
           files: ./coverage.txt

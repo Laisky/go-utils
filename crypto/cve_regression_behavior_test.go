@@ -20,7 +20,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	gutils "github.com/Laisky/go-utils/v6"
+	gutils "github.com/Laisky/go-utils/v7"
 )
 
 // TestCVE_ECDSA_PsychicSignatureRejected guards against the "psychic signature"

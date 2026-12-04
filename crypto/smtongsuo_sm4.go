@@ -8,11 +8,10 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 
-	"github.com/Laisky/errors/v2"
-	"github.com/Laisky/zap"
-	"github.com/emmansun/gmsm/sm4"
+	"github.com/Laisky/go-utils/v7/internal/cryptowarn"
 
-	glog "github.com/Laisky/go-utils/v6/log"
+	"github.com/Laisky/errors/v2"
+	"github.com/emmansun/gmsm/sm4"
 )
 
 // SM4-CBC formats implemented in this file.
@@ -173,6 +172,9 @@ func (t *Tongsuo) DecryptBySm4CbcBasicV1(ctx context.Context,
 		return nil, errors.Wrap(err, "decrypt")
 	}
 
+	if len(hmac) == 0 {
+		cryptowarn.Warn(cryptowarn.SM4CBC, cryptowarn.Decryption, 0)
+	}
 	return plaintext, nil
 }
 
@@ -219,12 +221,11 @@ func (t *Tongsuo) DecryptBySm4CbcBaiscLegacy(ctx context.Context,
 		return nil, errors.WithStack(ErrSm4CbcHMACMismatch)
 	}
 
-	glog.Shared.Debug("decrypt legacy sm4-cbc data whose iv is not authenticated",
-		zap.Int("ciphertext_len", len(ciphertext)))
 	if plaintext, err = sm4CbcDecrypt(key, iv, ciphertext); err != nil {
 		return nil, errors.Wrap(err, "decrypt")
 	}
 
+	cryptowarn.Warn(cryptowarn.SM4CBCUnboundIV, cryptowarn.Decryption, 0)
 	return plaintext, nil
 }
 

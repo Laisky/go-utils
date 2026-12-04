@@ -9,7 +9,7 @@ import (
 
 	"github.com/Laisky/errors/v2"
 
-	memorystorage "github.com/Laisky/go-utils/v6/agents/memory/storage"
+	memorystorage "github.com/Laisky/go-utils/v7/agents/memory/storage"
 )
 
 var (

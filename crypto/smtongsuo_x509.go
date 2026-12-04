@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/Laisky/go-utils/v7/internal/cryptowarn"
+
 	"github.com/Laisky/errors/v2"
 	"github.com/emmansun/gmsm/smx509"
 )
@@ -201,6 +203,7 @@ func (t *Tongsuo) NewX509Cert(ctx context.Context,
 		return nil, errors.Wrap(err, "verify issued certificate")
 	}
 
+	warnTongsuoKey(prikeyPem, true, cryptowarn.CertificateIssuance)
 	return certDer, nil
 }
 
@@ -277,6 +280,7 @@ func (t *Tongsuo) NewX509CSR(ctx context.Context, prikeyPem []byte, opts ...X509
 		return nil, errors.Wrap(err, "verify generated csr names")
 	}
 
+	warnTongsuoPublicKey(csr.PublicKey, cryptowarn.CSRIssuance, x509.SignatureAlgorithm(csr.SignatureAlgorithm))
 	return csrDer, nil
 }
 
@@ -377,5 +381,7 @@ func (t *Tongsuo) signX509CSR(ctx context.Context,
 		return nil, errors.Wrap(err, "verify issued certificate")
 	}
 
+	warnTongsuoPublicKey(csr.PublicKey, cryptowarn.CSRVerification, x509.SignatureAlgorithm(csr.SignatureAlgorithm))
+	warnTongsuoKey(parentPrikeyPem, true, cryptowarn.CertificateIssuance)
 	return certDer, nil
 }

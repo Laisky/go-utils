@@ -8,8 +8,8 @@ import (
 	"github.com/niclabs/tcrsa"
 	"github.com/stretchr/testify/require"
 
-	gutils "github.com/Laisky/go-utils/v6"
-	gcrypto "github.com/Laisky/go-utils/v6/crypto"
+	gutils "github.com/Laisky/go-utils/v7"
+	gcrypto "github.com/Laisky/go-utils/v7/crypto"
 )
 
 // TestVerifyBySHA256 exercises real threshold signing with validated test-only primes.

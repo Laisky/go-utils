@@ -8,7 +8,7 @@ The Go snippets below are **function bodies**, unless stated otherwise. Put one 
 
 ## Root package
 
-Import the root as `gutils "github.com/Laisky/go-utils/v6"`. Its declared package name is `utils`; the alias makes call sites easier to distinguish from application utilities.
+Import the root as `gutils "github.com/Laisky/go-utils/v7"`. Its declared package name is `utils`; the alias makes call sites easier to distinguish from application utilities.
 
 ### Files and text templates
 
@@ -16,7 +16,7 @@ Import the root as `gutils "github.com/Laisky/go-utils/v6"`. Its declared packag
 
 **Use it for:** configuration text, small generated text files, and routine filesystem work. `RenderTemplate` is the text-template helper; this repository is not a catalog of generated application-project templates.
 
-Imports: `"fmt"` and `gutils "github.com/Laisky/go-utils/v6"`.
+Imports: `"fmt"` and `gutils "github.com/Laisky/go-utils/v7"`.
 
 ```go
 rendered, err := gutils.RenderTemplate(
@@ -49,7 +49,7 @@ For filesystem operations, select `CopyFile`, `MoveFile`, `ReplaceFile`, or `Rep
 | `NewSingleItemExpCache[T](ttl)` | One computed value needs a freshness window. | `Set` and `Get`; no map or cleanup worker to manage. |
 | `NewLruCache[K, V](size, ttl)` | Capacity must also be bounded. | Returns the upstream SIEVE cache type. Despite the historical name, do not assume strict LRU eviction semantics. |
 
-Imports: `"fmt"`, `"time"`, and `gutils "github.com/Laisky/go-utils/v6"`.
+Imports: `"fmt"`, `"time"`, and `gutils "github.com/Laisky/go-utils/v7"`.
 
 ```go
 cache := gutils.NewTtlCache[int]()
@@ -71,7 +71,7 @@ A TTL is not a capacity limit. Bound key cardinality in the application or choos
 
 `NewHTTPClient` connects directly by default. Explicitly add `WithHTTPClientProxyFromEnvironment()` to apply environment proxy policy. `WithHTTPClientProxy(...)` selects a fixed trusted proxy and bypasses `NO_PROXY`. The internal default client used by `RequestJSON` separately opts into environment proxies.
 
-Imports: `"context"`, `"fmt"`, `"io"`, `"net/http"`, `"os"`, `"time"`, and `gutils "github.com/Laisky/go-utils/v6"`.
+Imports: `"context"`, `"fmt"`, `"io"`, `"net/http"`, `"os"`, `"time"`, and `gutils "github.com/Laisky/go-utils/v7"`.
 
 ```go
 client, err := gutils.NewHTTPClient(
@@ -120,7 +120,7 @@ Create and reuse clients at application scope, not once per request. For a repla
 
 **Core functionality:** task/race/timeout helpers, synchronization primitives, and token-bucket admission control. `RateLimiterStateManager` makes token storage pluggable; the supplied default manager coordinates goroutines in one process.
 
-Imports: `"context"`, `"fmt"`, and `gutils "github.com/Laisky/go-utils/v6"`.
+Imports: `"context"`, `"fmt"`, and `gutils "github.com/Laisky/go-utils/v7"`.
 
 ```go
 ctx, cancel := context.WithCancel(context.Background())
@@ -156,7 +156,7 @@ if limiter.Allow() {
 | Sorting and numbers | Root sorting helpers and `common` | Typed collection/numeric convenience; standard `slices` and `cmp` may already suffice. |
 | Terminal and networking | `Input`, `InputYes`, `Color`, TCP/UDP helpers | Interactive programs and service plumbing. Do not assume an interactive terminal or log private inputs. |
 
-For a streaming SHA-256 digest, import `"fmt"`, `"strings"`, and `gutils "github.com/Laisky/go-utils/v6"`:
+For a streaming SHA-256 digest, import `"fmt"`, `"strings"`, and `gutils "github.com/Laisky/go-utils/v7"`:
 
 ```go
 digest, err := gutils.Hash(gutils.HashTypeSha256, strings.NewReader("hello"))
@@ -166,7 +166,7 @@ if err != nil {
 fmt.Printf("%x\n", digest)
 ```
 
-[API reference](https://pkg.go.dev/github.com/Laisky/go-utils/v6) · [File-hash safety](../file_hash_safety.md)
+[API reference](https://pkg.go.dev/github.com/Laisky/go-utils/v7) · [File-hash safety](../file_hash_safety.md)
 
 ### RBAC
 
@@ -187,11 +187,11 @@ This representation has no deny exceptions, so it cannot represent “everything
 
 ## Algorithm
 
-Import `"github.com/Laisky/go-utils/v6/algorithm"`.
+Import `"github.com/Laisky/go-utils/v7/algorithm"`.
 
 **Core functionality:** queues/deques, priority queues, heaps, skip lists, and array/search helpers. Choose the data structure for its ordering/access contract rather than using a priority queue for FIFO work.
 
-Imports: `"fmt"`, `"github.com/Laisky/go-utils/v6/algorithm"`, and `"github.com/Laisky/go-utils/v6/common"`.
+Imports: `"fmt"`, `"github.com/Laisky/go-utils/v7/algorithm"`, and `"github.com/Laisky/go-utils/v7/common"`.
 
 ```go
 queue := algorithm.NewPriorityQ[int](common.SortOrderAsc)
@@ -208,7 +208,7 @@ This prints `5` then `20`. Ascending order returns the smallest value first; des
 
 ## Common
 
-Import `"github.com/Laisky/go-utils/v6/common"`.
+Import `"github.com/Laisky/go-utils/v7/common"`.
 
 **Core functionality:** shared `Number` and `Sortable` constraints, `SortOrderAsc`/`SortOrderDesc`, and numeric/formatting helpers such as `Min`, `Max`, `Round`, `HumanReadableByteCount`, and `Number2Roman`.
 
@@ -224,15 +224,15 @@ type Reading[T common.Number] struct {
 
 Instantiate it as `Reading[float64]{Value: 12.5, Unit: "ms"}`. These helpers do not attach physical units, precision guarantees, or overflow protection to ordinary numeric types. When using byte/string conversion helpers, follow their ownership and mutation contracts; do not assume a zero-copy view is an independent copy.
 
-[Package source](../common) · [API reference](https://pkg.go.dev/github.com/Laisky/go-utils/v6/common)
+[Package source](../common) · [API reference](https://pkg.go.dev/github.com/Laisky/go-utils/v7/common)
 
 ## Counter
 
-Import `"github.com/Laisky/go-utils/v6/counter"`.
+Import `"github.com/Laisky/go-utils/v7/counter"`.
 
 **Core functionality:** atomic increment/read operations, throughput sampling, rotating counters, and allocating ranges to child counters.
 
-Imports: `"fmt"` and `"github.com/Laisky/go-utils/v6/counter"`.
+Imports: `"fmt"` and `"github.com/Laisky/go-utils/v7/counter"`.
 
 ```go
 processed := counter.NewCounter()
@@ -247,11 +247,11 @@ fmt.Println(processed.Get()) // 4
 
 ## Compress
 
-Import `gcompress "github.com/Laisky/go-utils/v6/compress"`.
+Import `gcompress "github.com/Laisky/go-utils/v7/compress"`.
 
 **Core functionality:** gzip and parallel-gzip writers, convenience compression/decompression, ZIP creation, and bounded ZIP extraction.
 
-Imports: `"bytes"`, `"fmt"`, `"strings"`, and `gcompress "github.com/Laisky/go-utils/v6/compress"`.
+Imports: `"bytes"`, `"fmt"`, `"strings"`, and `gcompress "github.com/Laisky/go-utils/v7/compress"`.
 
 ```go
 var compressed bytes.Buffer
@@ -269,13 +269,13 @@ For decompression, pass a finite limit such as `WithGzDecompressMaxBytes(8 << 20
 
 ## Crypto
 
-Import `gcrypto "github.com/Laisky/go-utils/v6/crypto"`.
+Import `gcrypto "github.com/Laisky/go-utils/v7/crypto"`.
 
 **Core functionality:** authenticated encryption, public-key signatures and conversion, password hashing and key derivation, OTP, X.509/CSR operations, and SM-family/Tongsuo integration.
 
 ### Authenticated encryption
 
-Imports: `"crypto/rand"`, `"fmt"`, and `gcrypto "github.com/Laisky/go-utils/v6/crypto"`.
+Imports: `"crypto/rand"`, `"fmt"`, and `gcrypto "github.com/Laisky/go-utils/v7/crypto"`.
 
 ```go
 key := make([]byte, 32) // A raw AES-256 key, not a password.
@@ -311,11 +311,11 @@ fmt.Println(string(plaintext))
 
 ## KMS
 
-Imports: `"github.com/Laisky/go-utils/v6/crypto/kms"` for the interface and `kmsmem "github.com/Laisky/go-utils/v6/crypto/kms/mem"` for the supplied implementation.
+Imports: `"github.com/Laisky/go-utils/v7/crypto/kms"` for the interface and `kmsmem "github.com/Laisky/go-utils/v7/crypto/kms/mem"` for the supplied implementation.
 
 **Core functionality:** register key-encryption keys (KEKs), derive data-encryption keys, and encrypt/decrypt values with metadata identifying the relevant key material. The memory implementation chooses the largest KEK ID for new encryption.
 
-Imports for this recipe: `"context"`, `"crypto/rand"`, `"fmt"`, and `kmsmem "github.com/Laisky/go-utils/v6/crypto/kms/mem"`.
+Imports for this recipe: `"context"`, `"crypto/rand"`, `"fmt"`, and `kmsmem "github.com/Laisky/go-utils/v7/crypto/kms/mem"`.
 
 ```go
 kek := make([]byte, 32)
@@ -345,11 +345,11 @@ fmt.Println(string(plaintext))
 
 ## Shamir secret sharing
 
-Import `"github.com/Laisky/go-utils/v6/crypto/threshold/shamir"`.
+Import `"github.com/Laisky/go-utils/v7/crypto/threshold/shamir"`.
 
 **Core functionality:** divide a secret among custodians and recover it using a sufficient subset. The wrapper requires `2 <= threshold < total < 256` and a nonempty secret.
 
-Imports: `"bytes"`, `"crypto/rand"`, `"fmt"`, and `"github.com/Laisky/go-utils/v6/crypto/threshold/shamir"`.
+Imports: `"bytes"`, `"crypto/rand"`, `"fmt"`, and `"github.com/Laisky/go-utils/v7/crypto/threshold/shamir"`.
 
 ```go
 secret := make([]byte, 32)
@@ -380,11 +380,11 @@ Store shares separately and protect their metadata and integrity. `Combine` is n
 
 ## Threshold signatures
 
-Import `tsign "github.com/Laisky/go-utils/v6/crypto/threshold/signature"`.
+Import `tsign "github.com/Laisky/go-utils/v7/crypto/threshold/signature"`.
 
 **Core functionality:** generate RSA key shares, produce a combined SHA-256 signature from a quorum, and verify it with the public key. Unlike Shamir recovery, the operation's output is a signature.
 
-Imports: `"strings"`, `gcrypto "github.com/Laisky/go-utils/v6/crypto"`, and `tsign "github.com/Laisky/go-utils/v6/crypto/threshold/signature"`.
+Imports: `"strings"`, `gcrypto "github.com/Laisky/go-utils/v7/crypto"`, and `tsign "github.com/Laisky/go-utils/v7/crypto/threshold/signature"`.
 
 ```go
 shares, meta, err := tsign.NewKeyShares(3, 2, gcrypto.RSAPrikeyBits2048)
@@ -406,11 +406,11 @@ Key generation is expensive; do it during provisioning, not per request. The thr
 
 ## JWT
 
-Import `gjwt "github.com/Laisky/go-utils/v6/jwt"` and use `"github.com/golang-jwt/jwt/v5"` for claim types.
+Import `gjwt "github.com/Laisky/go-utils/v7/jwt"` and use `"github.com/golang-jwt/jwt/v5"` for claim types.
 
 **Core functionality:** HS256 and ES256 signing/verification, RS256 verification, and per-operation key overrides. `Sign` does not implement RS256 signing merely because the package exports `SignMethodRS256`.
 
-Imports: `"crypto/rand"`, `"fmt"`, `"slices"`, `"time"`, `gjwt "github.com/Laisky/go-utils/v6/jwt"`, and `"github.com/golang-jwt/jwt/v5"`.
+Imports: `"crypto/rand"`, `"fmt"`, `"slices"`, `"time"`, `gjwt "github.com/Laisky/go-utils/v7/jwt"`, and `"github.com/golang-jwt/jwt/v5"`.
 
 ```go
 secret := make([]byte, gjwt.MinHS256SecretLen)
@@ -451,11 +451,11 @@ HS256 requires at least 32 secret bytes. Persist/configure a real signing key th
 
 ## Log
 
-Import `glog "github.com/Laisky/go-utils/v6/log"` and **`"github.com/Laisky/zap"`** for structured fields. This repository uses the Laisky Zap fork; do not mix in field types from another Zap import path.
+Import `glog "github.com/Laisky/go-utils/v7/log"` and **`"github.com/Laisky/zap"`** for structured fields. This repository uses the Laisky Zap fork; do not mix in field types from another Zap import path.
 
 **Core functionality:** JSON/console logging, scoped fields, runtime log levels, probabilistic sampling, UTC daily file rotation, and retention.
 
-Imports: `"fmt"`, `"os"`, `glog "github.com/Laisky/go-utils/v6/log"`, and `"github.com/Laisky/zap"`.
+Imports: `"fmt"`, `"os"`, `glog "github.com/Laisky/go-utils/v7/log"`, and `"github.com/Laisky/zap"`.
 
 ```go
 logger, err := glog.New(
@@ -480,11 +480,11 @@ Use `Named`/`With` for component or request context and `ChangeLevel` for runtim
 
 ## Email
 
-Import `"github.com/Laisky/go-utils/v6/email"`.
+Import `"github.com/Laisky/go-utils/v7/email"`.
 
 **Core functionality:** configure SMTP, set authentication credentials, and send a message with optional transport customization.
 
-Imports: `"os"` and `"github.com/Laisky/go-utils/v6/email"`. Configure `SMTP_HOST`, `SMTP_USERNAME`, and `SMTP_PASSWORD`; replace the example sender/recipient with authorized addresses before running.
+Imports: `"os"` and `"github.com/Laisky/go-utils/v7/email"`. Configure `SMTP_HOST`, `SMTP_USERNAME`, and `SMTP_PASSWORD`; replace the example sender/recipient with authorized addresses before running.
 
 ```go
 host := os.Getenv("SMTP_HOST")
@@ -509,11 +509,11 @@ The default transport requires verified TLS: port 465 uses implicit TLS; other p
 
 ## JSON
 
-Import `gjson "github.com/Laisky/go-utils/v6/json"`.
+Import `gjson "github.com/Laisky/go-utils/v7/json"`.
 
 **Core functionality:** standard JSON marshal/unmarshal wrappers, direct string conversion, and an explicit HuJSON input path for comments/trailing commas.
 
-Imports: `"fmt"` and `gjson "github.com/Laisky/go-utils/v6/json"`.
+Imports: `"fmt"` and `gjson "github.com/Laisky/go-utils/v7/json"`.
 
 ```go
 var config struct {
@@ -538,11 +538,11 @@ fmt.Println(encoded) // {"name":"worker"}
 
 ## GORM
 
-Import `ggorm "github.com/Laisky/go-utils/v6/gorm"`.
+Import `ggorm "github.com/Laisky/go-utils/v7/gorm"`.
 
 **Core functionality:** `GzText` stores compressed text through SQL `Value`/`Scan`; `JSON` provides a database value type; `NewLogger` provides operation-oriented diagnostic logging. These are helpers, not a database driver or a complete ORM.
 
-Imports: `"fmt"` and `ggorm "github.com/Laisky/go-utils/v6/gorm"`.
+Imports: `"fmt"` and `ggorm "github.com/Laisky/go-utils/v7/gorm"`.
 
 ```go
 original := ggorm.GzText("a document to store")
@@ -565,11 +565,11 @@ Use a compatible binary database column for compressed values. `GzText.Scan` lim
 
 ## Agent FileIO
 
-Import `agentfiles "github.com/Laisky/go-utils/v6/agents/files"`.
+Import `agentfiles "github.com/Laisky/go-utils/v7/agents/files"`.
 
 **Core functionality:** the low-level `Storage` abstraction and MCP FileIO adapter. Use this layer when integrating file tools directly; use the standardized memory-storage layer below when building an agent-memory engine.
 
-Imports: `"context"`, `"fmt"`, `"os"`, `"time"`, and `agentfiles "github.com/Laisky/go-utils/v6/agents/files"`. Configure an authorized HTTPS MCP FileIO endpoint and API key.
+Imports: `"context"`, `"fmt"`, `"os"`, `"time"`, and `agentfiles "github.com/Laisky/go-utils/v7/agents/files"`. Configure an authorized HTTPS MCP FileIO endpoint and API key.
 
 ```go
 ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -593,7 +593,7 @@ Check operation errors even after construction; constructing a client is not pro
 
 ## Agent storage
 
-Imports: `"github.com/Laisky/go-utils/v6/agents/memory/storage"`, `"github.com/Laisky/go-utils/v6/agents/memory/storage/local"`, or `mcpstorage "github.com/Laisky/go-utils/v6/agents/memory/storage/mcp"`.
+Imports: `"github.com/Laisky/go-utils/v7/agents/memory/storage"`, `"github.com/Laisky/go-utils/v7/agents/memory/storage/local"`, or `mcpstorage "github.com/Laisky/go-utils/v7/agents/memory/storage/mcp"`.
 
 **Core functionality:** one `storage.Engine` contract for local files or MCP FileIO. `storage.FromFilesStorage` adapts an existing `agents/files.Storage` implementation.
 
@@ -605,7 +605,7 @@ Imports: `"github.com/Laisky/go-utils/v6/agents/memory/storage"`, `"github.com/L
 | `Search` | Search within a project/path prefix, with a result limit. Backend search is not an exhaustive database query. |
 | `Delete` | Remove the selected path; choose the recursive flag deliberately. |
 
-Imports for the local recipe: `"context"`, `"fmt"`, `"os"`, `"github.com/Laisky/go-utils/v6/agents/memory/storage"`, and `"github.com/Laisky/go-utils/v6/agents/memory/storage/local"`.
+Imports for the local recipe: `"context"`, `"fmt"`, `"os"`, `"github.com/Laisky/go-utils/v7/agents/memory/storage"`, and `"github.com/Laisky/go-utils/v7/agents/memory/storage/local"`.
 
 ```go
 store, err := local.NewEngine(local.Config{RootDir: "./agent-memory"})
@@ -639,13 +639,13 @@ Local storage defaults to owner-only directory/file modes (`0700`/`0600`) for ne
 
 ## Agent memory
 
-Import `"github.com/Laisky/go-utils/v6/agents/memory"` and a storage backend.
+Import `"github.com/Laisky/go-utils/v7/agents/memory"` and a storage backend.
 
 **Core functionality:** prepare a model's input with relevant memory, persist turn history, maintain tiered facts, compact context, consolidate insights, and run maintenance. This package does not itself replace your application/model call loop.
 
 The lifecycle is **`BeforeTurn` → your model call → `AfterTurn`**. The following single-message example uses a fixed output instead of making a model request. Run it on a fresh demo session; real applications must generate stable, unique turn IDs and reuse an ID only when retrying that same turn.
 
-Imports: `"context"`, `"fmt"`, `"os"`, `"github.com/Laisky/go-utils/v6/agents/memory"`, and `"github.com/Laisky/go-utils/v6/agents/memory/storage/local"`.
+Imports: `"context"`, `"fmt"`, `"os"`, `"github.com/Laisky/go-utils/v7/agents/memory"`, and `"github.com/Laisky/go-utils/v7/agents/memory/storage/local"`.
 
 ```go
 store, err := local.NewEngine(local.Config{RootDir: "./agent-memory-demo"})
@@ -702,7 +702,7 @@ For operations, use the `memory.Management` methods `RunMaintenance`, `RunConsol
 
 **Core functionality:** `cmd/gutils` is the executable entry point; `cmd` exports Cobra commands for embedding in another CLI. Install and command examples are in the [README](../README.md#command-line-toolbox).
 
-With `gcmd "github.com/Laisky/go-utils/v6/cmd"` and `"github.com/spf13/cobra"`, a host CLI can attach commands in a function body:
+With `gcmd "github.com/Laisky/go-utils/v7/cmd"` and `"github.com/spf13/cobra"`, a host CLI can attach commands in a function body:
 
 ```go
 root := &cobra.Command{Use: "my-tool"}

@@ -14,7 +14,7 @@ credential delivery and rotation belong to the surrounding identity system.
 ## Issue and verify an SVID
 
 Save this complete program as `main.go` in a directory below the repository root
-and run `GOTOOLCHAIN=local go run .` with Go 1.26 or newer.
+and run `GOTOOLCHAIN=local go run .` with Go 1.27 or newer.
 
 The fixed ID represents a decision already made by trusted enrollment policy.
 The CA signs the workload's **public key**; its private key remains separate.
@@ -29,7 +29,7 @@ import (
 	"fmt"
 	"time"
 
-	gcrypto "github.com/Laisky/go-utils/v6/crypto"
+	gcrypto "github.com/Laisky/go-utils/v7/crypto"
 	"github.com/spiffe/go-spiffe/v2/bundle/x509bundle"
 	"github.com/spiffe/go-spiffe/v2/spiffeid"
 )

@@ -10,7 +10,7 @@ import (
 	"github.com/Laisky/zap"
 	"golang.org/x/sync/errgroup"
 
-	"github.com/Laisky/go-utils/v6/log"
+	"github.com/Laisky/go-utils/v7/log"
 )
 
 // RaceErr runs every function in gs concurrently and returns the error of the

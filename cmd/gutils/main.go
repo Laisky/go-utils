@@ -2,7 +2,7 @@
 package main
 
 import (
-	"github.com/Laisky/go-utils/v6/cmd"
+	"github.com/Laisky/go-utils/v7/cmd"
 )
 
 // main is the entry point of the gutils command line tool. It takes no parameters and returns nothing; it

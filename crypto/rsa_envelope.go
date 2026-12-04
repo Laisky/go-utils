@@ -10,6 +10,8 @@ import (
 	"encoding/binary"
 	"math"
 
+	"github.com/Laisky/go-utils/v7/internal/cryptowarn"
+
 	"github.com/Laisky/errors/v2"
 )
 
@@ -78,6 +80,7 @@ func RSAEncryptByOAEPEnvelope(pubkey *rsa.PublicKey, plain []byte) ([]byte, erro
 	copy(envelope[prefixLen-rsaEnvelopeNonceLen:prefixLen], nonce)
 	// Seal appends after the immutable AAD prefix. The output region and AAD
 	// do not overlap, even though their backing allocation is shared.
+	cryptowarn.PublicKey(pubkey, cryptowarn.Encryption, 0)
 	return aead.Seal(envelope, nonce, plain, envelope[:prefixLen]), nil
 }
 
@@ -126,5 +129,6 @@ func RSADecryptByOAEPEnvelope(prikey *rsa.PrivateKey, encrypted []byte) ([]byte,
 	if err != nil {
 		return nil, errors.WithStack(ErrInvalidRSAEnvelope)
 	}
+	cryptowarn.PublicKey(&prikey.PublicKey, cryptowarn.Decryption, 0)
 	return plaintext, nil
 }

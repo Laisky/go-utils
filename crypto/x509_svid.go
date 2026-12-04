@@ -7,6 +7,8 @@ import (
 	"crypto/x509/pkix"
 	"encoding/asn1"
 
+	"github.com/Laisky/go-utils/v7/internal/cryptowarn"
+
 	"github.com/Laisky/errors/v2"
 	"github.com/spiffe/go-spiffe/v2/bundle/x509bundle"
 	"github.com/spiffe/go-spiffe/v2/spiffeid"
@@ -193,7 +195,8 @@ func NewX509SVIDByCSR(parent *x509.Certificate, prikey crypto.PrivateKey, csrDER
 	if err := csr.CheckSignature(); err != nil {
 		return nil, errors.Wrap(err, "verify X.509-SVID CSR possession")
 	}
-	return issueAuthenticatedX509SVID(parent, prikey, csr, id, opts...)
+	der, err := issueAuthenticatedX509SVID(parent, prikey, csr, id, opts...)
+	return finishAcceptedX509CSR(csr, der, err)
 }
 
 // issueAuthenticatedX509SVID issues an internally authenticated request for the authorized ID.
@@ -304,6 +307,7 @@ func VerifyX509SVID(certs []*x509.Certificate, bundles x509bundle.Source,
 		}
 		return spiffeid.ID{}, nil, errors.New("no chain has valid X.509-SVID signing certificates")
 	}
+	cryptowarn.VerifiedChains(validChains)
 	return id, validChains, nil
 }
 

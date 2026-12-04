@@ -2,9 +2,9 @@
 
 Reusable Go packages for service infrastructure, cryptography and PKI, file processing, and agent memory — plus the `gutils` command-line toolbox.
 
-[![Tests](https://github.com/Laisky/go-utils/actions/workflows/test.yml/badge.svg?branch=v6)](https://github.com/Laisky/go-utils/actions/workflows/test.yml)
-[![Go Reference](https://pkg.go.dev/badge/github.com/Laisky/go-utils/v6.svg)](https://pkg.go.dev/github.com/Laisky/go-utils/v6)
-[![Go version](https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go)](go.mod)
+[![Tests](https://github.com/Laisky/go-utils/actions/workflows/test.yml/badge.svg?branch=v7)](https://github.com/Laisky/go-utils/actions/workflows/test.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/Laisky/go-utils/v7.svg)](https://pkg.go.dev/github.com/Laisky/go-utils/v7)
+[![Go version](https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go)](go.mod)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **[Go compatibility](#requirements-and-versioning) · [Get started](#get-started) · [Package guide](docs/modules.md) · [CLI](#command-line-toolbox) · [Safety and migration](#safety-and-migration) · [Contributing](#development-and-contributing)**
@@ -34,22 +34,23 @@ Choose the release line that matches your Go toolchain:
 | v4 | [`v4`](https://github.com/Laisky/go-utils/tree/v4) | >= 1.21 |
 | v5 | [`v5`](https://github.com/Laisky/go-utils/tree/v5) | >= 1.23 |
 | v6 | [`v6`](https://github.com/Laisky/go-utils/tree/v6) | >= 1.26 |
+| v7 | [`v7`](https://github.com/Laisky/go-utils/tree/v7) | >= 1.27 |
 
-These are the project's historical documented compatibility baselines, not fresh test results or a guarantee of ongoing maintenance for older release lines. Check the selected tag's `go.mod` for its exact toolchain requirements. The current v6 CI policy below applies to v6; it does not establish an automatic test matrix for the older branches.
+These are the project's historical documented compatibility baselines, not fresh test results or a guarantee of ongoing maintenance for older release lines. Check the selected tag's `go.mod` for its exact toolchain requirements. The current v7 CI policy below applies to v7; it does not establish an automatic test matrix for the older branches.
 
-The `v6` branch declares **Go 1.26.0 or newer** in [go.mod](go.mod). Use a security-patched toolchain; the minimum language version is not a recommendation to deploy an old patch release.
+The `v7` branch declares **Go 1.27.0 or newer** in [go.mod](go.mod). Use a security-patched toolchain; the minimum language version is not a recommendation to deploy an old patch release.
 
-All v6 imports include `/v6`. This README and the package guide describe the **current `v6` branch**, which may contain changes not yet included in a tagged release. Check the [release history](https://github.com/Laisky/go-utils/releases), [tags](https://github.com/Laisky/go-utils/tags), and [changelog](CHANGELOG.md) before upgrading.
+All v7 imports include `/v7`. Consumers on Go 1.26 should continue to use v6. This README and the package guide describe the **current `v7` branch**, which may contain changes not yet included in a tagged release. Check the [release history](https://github.com/Laisky/go-utils/releases), [tags](https://github.com/Laisky/go-utils/tags), and [changelog](CHANGELOG.md) before upgrading.
 
 ### Install the library
 
 Inside your own Go module:
 
 ```sh
-go get github.com/Laisky/go-utils/v6@latest
+go get github.com/Laisky/go-utils/v7@latest
 ```
 
-`@latest` follows Go's version selection rules; it is not a promise to install the current branch head. For an unreleased API, replace `COMMIT_SHA` in `go get github.com/Laisky/go-utils/v6@COMMIT_SHA` with a reviewed commit from `v6`. Let Go generate any required pseudo-version. Pin the version you have tested and commit `go.mod` and `go.sum`.
+`@latest` follows Go's version selection rules; it is not a promise to install the current branch head. For an unreleased API, replace `COMMIT_SHA` in `go get github.com/Laisky/go-utils/v7@COMMIT_SHA` with a reviewed commit from `v7`. Let Go generate any required pseudo-version. Pin the version you have tested and commit `go.mod` and `go.sum`.
 
 ### A complete first example
 
@@ -62,7 +63,7 @@ import (
 	"fmt"
 	"time"
 
-	gutils "github.com/Laisky/go-utils/v6"
+	gutils "github.com/Laisky/go-utils/v7"
 )
 
 // main stores and reads a typed value, then stops the cache's cleanup worker.
@@ -80,7 +81,7 @@ Expected output: `hello, Go true`. Stop users of the cache before closing it; op
 
 ## Find the right package
 
-The entries below are **packages within one Go module**, not independently versioned modules. Paths are relative to `github.com/Laisky/go-utils/v6`.
+The entries below are **packages within one Go module**, not independently versioned modules. Paths are relative to `github.com/Laisky/go-utils/v7`.
 
 | Package / area | Core functionality | Start here |
 | --- | --- | --- |
@@ -94,7 +95,7 @@ The entries below are **packages within one Go module**, not independently versi
 | `common` | Shared numeric/sortable constraints, ordering, numeric and formatting helpers. | [Typed constraints](docs/modules.md#common) |
 | `counter` | Atomic counters, speed sampling, rotating counters, and range allocation to child counters. | [Counting example](docs/modules.md#counter) |
 | `compress` | Gzip/parallel-gzip compression and ZIP creation/extraction with configurable limits. | [Compression and extraction budgets](docs/modules.md#compress) |
-| `crypto` | AES-GCM, RSA/ECDSA/Ed25519, password hashing, derivation, OTP, X.509, and SM-family/Tongsuo utilities. | [Authenticated-encryption example](docs/modules.md#crypto) |
+| `crypto` | AES-GCM, RSA/ECDSA/Ed25519, post-quantum cryptography, password hashing, OTP, X.509, and SM-family/Tongsuo utilities. | [Crypto examples](docs/modules.md#crypto), [PQC migration](docs/post-quantum.md) |
 | `crypto/kms`, `crypto/kms/mem` | A key-management interface and an in-process multi-key implementation. | [Key lifecycle and encryption](docs/modules.md#kms) |
 | `crypto/threshold/shamir` | Split a secret into shares and reconstruct it from a sufficient subset. | [Share creation and recovery](docs/modules.md#shamir-secret-sharing) |
 | `crypto/threshold/signature` | Generate threshold RSA key shares, combine signatures, and verify them. | [Threshold-signature workflow](docs/modules.md#threshold-signatures) |
@@ -115,7 +116,7 @@ The entries below are **packages within one Go module**, not independently versi
 ### Install
 
 ```sh
-go install github.com/Laisky/go-utils/v6/cmd/gutils@latest
+go install github.com/Laisky/go-utils/v7/cmd/gutils@latest
 ```
 
 Go installs the executable in `GOBIN`, or the first `GOPATH` entry's `bin` directory when `GOBIN` is unset. Add that directory to your `PATH`, then run `gutils --help`.
@@ -177,13 +178,13 @@ Password mode derives a key with Argon2id and writes a versioned encrypted forma
 | Logs and SQL | Never log credentials or raw tokens. SQL diagnostics omit query content by default; `WithUnsafeSQLLogging` explicitly exposes sensitive text. See the [logging](docs/manual/logs.md) and [GORM](gorm/README.md) guides. |
 | Agent data | Authorize project/session access in your application, protect memory as sensitive data, and understand what is sent to a configured MCP or heuristic-model endpoint. Local storage is not automatically encrypted. |
 
-Security-oriented checks and regression tests do not constitute an independent audit or a guarantee that every use is safe. Deprecated and compatibility APIs remain in the repository; the [API reference](https://pkg.go.dev/github.com/Laisky/go-utils/v6) documents individual contracts. Use [command safety guidance](command_safety.md) when launching subprocesses.
+Security-oriented checks and regression tests do not constitute an independent audit or a guarantee that every use is safe. Deprecated and compatibility APIs remain in the repository; the [API reference](https://pkg.go.dev/github.com/Laisky/go-utils/v7) documents individual contracts. Use [command safety guidance](command_safety.md) when launching subprocesses.
 
 ## Development and contributing
 
 Start from `v6`. Include a minimal, sanitized reproducer for a bug and preserve it as a behavior/regression test. Keep examples, public API documentation, and migration guidance synchronized with changes.
 
-The [main workflow](.github/workflows/test.yml) automatically checks formatting and runs seven essential unit tests with the latest patched Go 1.26 toolchain. Full lint, builds, and the Go 1.26/current-stable race and coverage matrix, including Tongsuo integration, run when the `Test` workflow is dispatched manually. The lint job also checks module tidiness, vulnerabilities, and `go vet` for Linux, Windows, and macOS targets. Cross-target vetting is not the same as running the test suite on every OS. Separate security workflows retain their automatic checks; see the [CI testing policy](docs/fast-ci.md) for the gate's scope and full local qualification commands.
+The [main workflow](.github/workflows/test.yml) automatically checks formatting and runs a named allowlist of essential unit tests with the patched Go 1.27 toolchain. Full lint, builds, and the Go 1.27.0/1.27.4 race and coverage matrix, including Tongsuo integration, run when the `Test` workflow is dispatched manually. The lint job also checks module tidiness, vulnerabilities, and `go vet` for Linux, Windows, and macOS targets. Cross-target vetting is not the same as running the test suite on every OS. Separate security workflows retain their automatic checks; see the [CI testing policy](docs/fast-ci.md) for the gate's scope and full local qualification commands.
 
 ```sh
 # Install goimports and govulncheck; install the linter used by the workflow separately.
@@ -201,7 +202,7 @@ Read [AGENTS.md](AGENTS.md) for repository-specific development instructions. Op
 
 ## Further reading
 
-[Package recipes](docs/modules.md) · [API reference](https://pkg.go.dev/github.com/Laisky/go-utils/v6) · [Agent memory manual](docs/manual/agents_memory.md) · [Agent memory architecture](docs/arch/agents_memory_v2.md) · [MCP FileIO reference](docs/ref/mcp_fileio.md) · [Logging guide](docs/manual/logs.md) · [Changelog](CHANGELOG.md)
+[Package recipes](docs/modules.md) · [API reference](https://pkg.go.dev/github.com/Laisky/go-utils/v7) · [Agent memory manual](docs/manual/agents_memory.md) · [Agent memory architecture](docs/arch/agents_memory_v2.md) · [MCP FileIO reference](docs/ref/mcp_fileio.md) · [Logging guide](docs/manual/logs.md) · [Changelog](CHANGELOG.md)
 
 ## License
 

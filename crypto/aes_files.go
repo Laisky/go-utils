@@ -16,8 +16,8 @@ import (
 	"github.com/Laisky/zap"
 	"golang.org/x/sync/errgroup"
 
-	"github.com/Laisky/go-utils/v6/internal/fileguard"
-	"github.com/Laisky/go-utils/v6/log"
+	"github.com/Laisky/go-utils/v7/internal/fileguard"
+	"github.com/Laisky/go-utils/v7/log"
 )
 
 const (

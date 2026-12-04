@@ -8,7 +8,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/go-utils/v6/crypto"
+	"github.com/Laisky/go-utils/v7/crypto"
 )
 
 // TestValidationWithAllSigningMethods runs table-driven HS256 and ES256 cases checking that New accepts valid key

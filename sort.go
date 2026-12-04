@@ -5,7 +5,7 @@ import (
 
 	zap "github.com/Laisky/zap"
 
-	"github.com/Laisky/go-utils/v6/log"
+	"github.com/Laisky/go-utils/v7/log"
 )
 
 // SortBiggest sort from biggest to smallest

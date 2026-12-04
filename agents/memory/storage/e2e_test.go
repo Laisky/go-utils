@@ -8,8 +8,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/go-utils/v6/agents/memory"
-	memorystorage "github.com/Laisky/go-utils/v6/agents/memory/storage"
+	"github.com/Laisky/go-utils/v7/agents/memory"
+	memorystorage "github.com/Laisky/go-utils/v7/agents/memory/storage"
 )
 
 // TestStorageEngineEndToEnd validates end-to-end integration between memory engine and storage plugins.

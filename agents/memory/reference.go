@@ -10,7 +10,7 @@ import (
 
 	"github.com/Laisky/errors/v2"
 
-	storageengine "github.com/Laisky/go-utils/v6/agents/memory/storage"
+	storageengine "github.com/Laisky/go-utils/v7/agents/memory/storage"
 )
 
 const (

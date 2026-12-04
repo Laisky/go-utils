@@ -11,7 +11,7 @@ import (
 	"github.com/Laisky/zap/zapcore"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/go-utils/v6/log"
+	"github.com/Laisky/go-utils/v7/log"
 )
 
 // urlSecurityTransport returns URL-bearing failures without contacting a network.

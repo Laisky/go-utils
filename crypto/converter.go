@@ -13,6 +13,8 @@ import (
 	"encoding/pem"
 	"strings"
 
+	"github.com/Laisky/go-utils/v7/internal/cryptowarn"
+
 	"github.com/Laisky/errors/v2"
 )
 
@@ -53,6 +55,7 @@ func NewRSAPrikey(bits RSAPrikeyBits) (*rsa.PrivateKey, error) {
 		return nil, errors.Wrapf(err, "generate rsa %d private key", bits)
 	}
 
+	cryptowarn.PublicKey(&prikey.PublicKey, cryptowarn.KeyGeneration, 0)
 	return prikey, nil
 }
 
@@ -87,12 +90,16 @@ func NewECDSAPrikey(curve ECDSACurve) (*ecdsa.PrivateKey, error) {
 		return nil, errors.Wrapf(err, "generate ecdsa %s private key", curve)
 	}
 
+	cryptowarn.PublicKey(&prikey.PublicKey, cryptowarn.KeyGeneration, 0)
 	return prikey, nil
 }
 
 // NewEd25519Prikey new ed25519 private key
 func NewEd25519Prikey() (ed25519.PrivateKey, error) {
 	_, pri, err := ed25519.GenerateKey(rand.Reader)
+	if err == nil {
+		cryptowarn.Warn(cryptowarn.Ed25519, cryptowarn.KeyGeneration, 0)
+	}
 	return pri, errors.WithStack(err)
 }
 
@@ -103,7 +110,9 @@ func Prikey2Der(key crypto.PrivateKey) ([]byte, error) {
 		*ecdsa.PrivateKey,
 		ed25519.PrivateKey:
 	default:
-		return nil, errors.Errorf("only support rsa/ecdsa/ed25519 private key")
+		if asMLDSASigner(key) == nil {
+			return nil, errors.New("only support rsa/ecdsa/ed25519 private key")
+		}
 	}
 
 	der, err := x509.MarshalPKCS8PrivateKey(key)
@@ -136,7 +145,9 @@ func Pubkey2Der(key crypto.PublicKey) ([]byte, error) {
 		*ecdsa.PublicKey,
 		ed25519.PublicKey:
 	default:
-		return nil, errors.Errorf("only support rsa/ecdsa/ed25519 public key")
+		if !isMLDSAPublicKey(key) {
+			return nil, errors.New("only support rsa/ecdsa/ed25519 public key")
+		}
 	}
 
 	der, err := x509.MarshalPKIXPublicKey(key)

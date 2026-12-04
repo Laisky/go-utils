@@ -14,8 +14,8 @@ import (
 	"github.com/Laisky/zap"
 	"github.com/spf13/cobra"
 
-	gutils "github.com/Laisky/go-utils/v6"
-	glog "github.com/Laisky/go-utils/v6/log"
+	gutils "github.com/Laisky/go-utils/v7"
+	glog "github.com/Laisky/go-utils/v7/log"
 )
 
 var md5DirArg struct {
@@ -48,7 +48,7 @@ var md5DirCMD = &cobra.Command{
 		holding different bytes is preserved together with the source, a warning
 		is logged and the command exits with an error after processing all files.
 
-			go install github.com/Laisky/go-utils/v6/cmd/gutils@latest
+			go install github.com/Laisky/go-utils/v7/cmd/gutils@latest
 
 			gutils md5dir -i examples/md5dir/
 	`),

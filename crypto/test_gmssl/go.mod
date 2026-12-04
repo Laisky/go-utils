@@ -1,10 +1,10 @@
 module test_gmssl
 
-go 1.26.0
+go 1.27.0
 
 require (
 	github.com/GmSSL/GmSSL-Go v1.3.1
-	github.com/Laisky/go-utils/v6 v6.0.0-00010101000000-000000000000
+	github.com/Laisky/go-utils/v7 v7.0.0-00010101000000-000000000000
 	github.com/stretchr/testify v1.12.1
 	// v1.0.0 includes <openssl/sm4.h>, which Tongsuo installs only when built with enable-export-sm4.
 	github.com/tongsuo-project/tongsuo-go-sdk v0.0.0-20231225081335-82a881b9b3d3
@@ -43,4 +43,4 @@ require (
 )
 
 // Always test the go-utils working tree that contains this module.
-replace github.com/Laisky/go-utils/v6 => ../..
+replace github.com/Laisky/go-utils/v7 => ../..

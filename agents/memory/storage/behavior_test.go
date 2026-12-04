@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	memorystorage "github.com/Laisky/go-utils/v6/agents/memory/storage"
+	memorystorage "github.com/Laisky/go-utils/v7/agents/memory/storage"
 )
 
 // TestStorageEngineBehavior validates storage-interface behavior on local engine by default and MCP when configured.

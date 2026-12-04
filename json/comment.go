@@ -3,7 +3,7 @@ package json
 import (
 	"encoding/json"
 
-	"github.com/Laisky/go-utils/v6/common"
+	"github.com/Laisky/go-utils/v7/common"
 
 	// json2 "github.com/go-json-experiment/json"
 	"github.com/Laisky/errors/v2"

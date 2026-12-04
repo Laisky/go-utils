@@ -7,8 +7,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	gutils "github.com/Laisky/go-utils/v6"
-	gcrypto "github.com/Laisky/go-utils/v6/crypto"
+	gutils "github.com/Laisky/go-utils/v7"
+	gcrypto "github.com/Laisky/go-utils/v7/crypto"
 )
 
 // Test_signFileByRSA verifies the RSA-SHA256 file signing round trip: it writes a 3072-bit key pair as PEM

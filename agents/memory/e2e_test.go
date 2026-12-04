@@ -11,7 +11,7 @@ import (
 	"github.com/Laisky/errors/v2"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/go-utils/v6/agents/files"
+	"github.com/Laisky/go-utils/v7/agents/files"
 )
 
 const (

@@ -12,9 +12,9 @@ import (
 	"github.com/Laisky/zap"
 	"github.com/spf13/cobra"
 
-	gcrypto "github.com/Laisky/go-utils/v6/crypto"
-	"github.com/Laisky/go-utils/v6/internal/fileguard"
-	"github.com/Laisky/go-utils/v6/log"
+	gcrypto "github.com/Laisky/go-utils/v7/crypto"
+	"github.com/Laisky/go-utils/v7/internal/fileguard"
+	"github.com/Laisky/go-utils/v7/log"
 )
 
 // RSA some rsa command tools

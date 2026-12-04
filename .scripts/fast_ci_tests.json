@@ -45,7 +45,11 @@
       "TestMnemonicSecurity_ContextAdmission",
       "TestMnemonicSecurity_CancelAdmittedKDF",
       "TestMnemonicSecurity_ServiceAdmission",
-      "TestMnemonicSecurity_HistoricalCompatibility"
+      "TestMnemonicSecurity_HistoricalCompatibility",
+      "TestPQCTLSConfigValidation",
+      "TestMLDSASubjectCertificateKeyUsage",
+      "TestMLDSARawKeyUsage",
+      "TestAcceptedCSRWarnings"
     ]
   },
   {

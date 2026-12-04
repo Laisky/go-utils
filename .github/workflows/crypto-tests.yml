@@ -2,9 +2,9 @@ name: Crypto tests
 
 on:
   push:
-    branches: [v6]
+    branches: [v7]
   pull_request:
-    branches: [v6]
+    branches: [v7]
     types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
@@ -24,8 +24,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
-          # go.mod declares the Go 1.26 floor; test on the latest 1.26 patch.
-          go-version: '1.26.11'
+          # Exercise native post-quantum PKI, TLS and encryption on patched Go.
+          go-version: '1.27.4'
           cache: true
       - name: Check CSR source formatting
         run: test -z "$(gofmt -l crypto/x509.go crypto/x509_csr_signature_test.go)"
