@@ -53,6 +53,15 @@ ML-DSA only after artifact consumers support the new algorithm. A runtime
 pinned to an older Go FIPS module may not provide ML-DSA; check the
 [Go 1.27 release notes][go] and your crypto-module policy.
 
+New certificates with an ML-DSA subject key enforce [RFC 9881 §5][mldsa-usage]
+regardless of the issuer's signing algorithm. If present, KeyUsage must
+permit at least one signing use; encryption and key-agreement usages
+are not valid for an ML-DSA subject. An incompatible implicit default
+is omitted; explicitly incompatible usages or raw overrides are rejected.
+Classical subject defaults and certificate readers are unchanged. Reissue
+previously issued noncompliant certificates explicitly after checking their
+deployment requirements.
+
 Go uses the seed-only PKCS#8 form for ML-DSA private keys. If an external
 tool outputs a combined seed and expanded key, convert it in a protected
 workspace before import, for example:
@@ -110,6 +119,7 @@ KMS format, platform code-signing, or HSM migration is implied. Stateful LMS/XMS
 [advisory]: https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/
 [tls-hybrid]: https://www.rfc-editor.org/rfc/rfc10024
 [mldsa-x509]: https://www.rfc-editor.org/rfc/rfc9881
+[mldsa-usage]: https://www.rfc-editor.org/rfc/rfc9881.html#section-5
 [hpke]: https://www.rfc-editor.org/rfc/rfc9180
 [hpke-pq]: https://datatracker.ietf.org/doc/html/draft-ietf-hpke-pq-05
 [mlkem]: https://doi.org/10.6028/NIST.FIPS.203
@@ -127,7 +137,7 @@ or error behavior. Existing historical formats remain readable.
 
 | Classification | Runtime scope | Guidance |
 | --- | --- | --- |
-| `insecure_algorithm` | MD5/SHA-1 generic hash compatibility paths; RSA below 2048 bits where accepted; accepted legacy ECDSA/RSA signature digests where applicable; PKCS #1 v1.5 encryption and old unbound RSA-OAEP chunk formats; AES-CTR streams and SM4-CBC without authentication. | Retire weak hashes/keys for new writes and use authenticated envelopes or AEAD. Permit only explicitly selected legacy reads. |
+| `insecure_algorithm` | MD5/SHA-1 generic hash compatibility paths; RSA below 2048 bits where accepted; accepted legacy ECDSA/RSA signature digests where applicable; PKCS #1 v1.5 encryption and old unbound RSA-OAEP chunk formats; AES-CTR streams, SM4-CBC without authentication, and legacy SM4-CBC with a ciphertext-only MAC that does not authenticate the IV. | Retire weak hashes/keys for new writes and use authenticated envelopes or AEAD. Permit only explicitly selected legacy reads. |
 | `not_quantum_resistant` | RSA (including OAEP envelopes and threshold RSA), ECDSA/ECDH, DH, Ed25519, Schnorr, and observed SM2 public-key operations. | Use a protocol-appropriate PQ migration, not larger classical keys. |
 | No PQ migration warning | AES-GCM, authenticated SM4 envelopes, HMAC (including TOTP compatibility), HKDF, SHA-2/SHA-3, Argon2id, and symmetric KMS storage. | Keep using the appropriate authenticated or domain-separated construction. |
 
@@ -143,6 +153,16 @@ negotiated session: this policy never infers negotiated algorithms from
 configuration or flags a hybrid group for its classical component.
 Certificate issuance reports the issuer's signing key, not the subject's
 key; no warning asserts an entire chain is post-quantum authenticated.
+Accepted external CSRs are classified independently at `csr_verification`
+using the actual request key and signature, not the issuing CA. A classical
+CSR accepted by a PQ issuer may therefore warn even when certificate
+issuance is quiet. Rejected enrollment and passive CSR parsing are not
+successful verifications.
+
+Use `EncryptBySm4CbcEnvelope` for new SM4 writes and explicitly migrate
+historical data. Authenticated BasicV1 with an IV-bound MAC and
+authenticated envelopes do not warn. The warnings do not change historical
+ciphertext, tag semantics, or how existing readers verify and decrypt.
 
 For TLS, use `NewPQCTLSConfig` with a qualified peer. For application
 encryption, consider `SealByPQCHPKE` for supported recipients, never raw
