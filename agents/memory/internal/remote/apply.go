@@ -31,7 +31,10 @@ func (engine *Engine) finish(ctx context.Context, target session, current contro
 		case err != nil:
 			return err
 		case result == changeApplied:
-			return engine.complete(ctx, target, current, version)
+			done, completeErr := engine.complete(ctx, target, current, version)
+			if completeErr != nil || done {
+				return completeErr
+			}
 		case result == changeMoved:
 			if err = engine.updateJournal(ctx, target, current, version, record); err != nil {
 				return err
@@ -85,7 +88,9 @@ func (engine *Engine) updateJournal(
 }
 
 // complete returns a session to idle after all changes have been applied.
-func (engine *Engine) complete(ctx context.Context, target session, current control, version string) error {
+// When another write supersedes this version, the caller must check the new
+// record: a moved journal is still committed and requires replay.
+func (engine *Engine) complete(ctx context.Context, target session, current control, version string) (bool, error) {
 	var err error
 	for range resolveAttempts {
 		next := current.next(stateIdle)
@@ -94,17 +99,17 @@ func (engine *Engine) complete(ctx context.Context, target session, current cont
 		next.Completed = next.Completed[max(0, len(next.Completed)-completedWindow):]
 		_, err = engine.writeControl(ctx, target, &next, version)
 		if err == nil {
-			return nil
+			return true, nil
 		}
 		if !errors.Is(err, files.ErrVersionConflict) && !errors.Is(err, files.ErrOutcomeUnknown) {
 			break
 		}
 		live, readErr := engine.currentVersion(ctx, target)
 		if readErr == nil && live != version {
-			return nil // Completed, by this request or by another client.
+			return false, nil
 		}
 	}
-	return errors.Wrap(err, "complete memory transaction")
+	return false, errors.Wrap(err, "complete memory transaction")
 }
 
 // progress is the result of trying to apply changes.

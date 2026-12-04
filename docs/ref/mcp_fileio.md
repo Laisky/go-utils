@@ -444,7 +444,7 @@ mcp_call '{"jsonrpc":"2.0","id":205,"method":"tools/call","params":{"name":"file
 
 - Always initialize a session and cache `Mcp-Session-Id`.
 - Parse error JSON by `code` and branch your retry/fallback logic.
-- If the response to a write with `expected_version` is lost, repeat the identical request. It cannot be applied twice. Do not repeat a `create_only` request: another client may have deleted the new file, and it would be created again. Read the path instead. A `VERSION_CONFLICT` then means that either your first attempt or another client changed the file. Read the file to decide how to continue. If another client could have written the same content, reading cannot show which request was applied, so the result of your first attempt stays unknown.
+- If the response to a write with `expected_version` is lost, repeat the identical request. It cannot be applied twice. Do not repeat a `create_only` request: another client may have deleted the new file, and it would be created again. Read the path instead. A `VERSION_CONFLICT` then means that either your first attempt or another client changed the file. Read the current file state to decide how to continue, not to establish the first attempt's outcome. Another client may have written the same content, overwritten it with different content, or deleted the path after your write, so matching or differing content and even a missing path can leave that outcome unknown.
 - For `file_search`, allow a short delay after writes for indexing visibility.
 
 If you want, I can also add a compact ~30-line Bash wrapper that handles session bootstrap and unified error parsing automatically.

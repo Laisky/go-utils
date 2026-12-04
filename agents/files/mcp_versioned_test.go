@@ -3,6 +3,7 @@ package files_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -388,4 +389,55 @@ func TestMCPDeleteDeepTree(t *testing.T) {
 	}
 	require.NoError(t, storage.Delete(ctx, "demo", "/dir", true))
 	require.Empty(t, server.Snapshot("demo", "/"))
+}
+
+// TestMCPVersionedLaterMutationObscuresLostWrite shows that the same retry
+// conflict and read result can follow either outcome of the first append.
+func TestMCPVersionedLaterMutationObscuresLostWrite(t *testing.T) {
+	for _, applied := range []bool{false, true} {
+		for _, remove := range []bool{false, true} {
+			t.Run(fmt.Sprintf("applied_%t_deleted_%t", applied, remove), func(t *testing.T) {
+				ctx := t.Context()
+				storage, server := newVersionedStorage(t)
+				other, err := files.NewMCPStorage(files.MCPStorageConfig{Caller: server})
+				require.NoError(t, err)
+				const project, path = "demo", "/a"
+				require.NoError(t, storage.Write(ctx, project, path, "base\n", files.WriteModeTruncate, 0))
+				_, version, err := storage.StatVersion(ctx, project, path)
+				require.NoError(t, err)
+				fired := false
+				server.Fault = func(ctx context.Context, call fileiotest.Call) error {
+					if fired || call.Tool != "file_write" || call.Applied != applied {
+						return nil
+					}
+					fired = true
+					wantBefore := "base\n"
+					if applied {
+						wantBefore += "line\n"
+					}
+					require.Equal(t, wantBefore, server.Snapshot(project, "/")[path])
+					if remove {
+						require.NoError(t, other.Delete(ctx, project, path, false))
+					} else {
+						require.NoError(t, other.Write(ctx, project, path, "replacement\n", files.WriteModeTruncate, 0))
+					}
+					return fileiotest.LostAcknowledgement()
+				}
+				_, err = storage.WriteVersion(ctx, project, path, "line\n", files.WriteModeAppend, 0, version)
+				require.ErrorIs(t, err, files.ErrOutcomeUnknown)
+				require.True(t, fired)
+				_, err = storage.WriteVersion(ctx, project, path, "line\n", files.WriteModeAppend, 0, version)
+				require.ErrorIs(t, err, files.ErrVersionConflict)
+				body, currentVersion, err := storage.ReadVersion(ctx, project, path, 0, -1)
+				require.NoError(t, err)
+				if remove {
+					require.Empty(t, body)
+					require.Empty(t, currentVersion)
+				} else {
+					require.Equal(t, "replacement\n", body)
+					require.NotEmpty(t, currentVersion)
+				}
+			})
+		}
+	}
 }

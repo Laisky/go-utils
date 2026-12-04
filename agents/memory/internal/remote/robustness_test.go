@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Laisky/errors/v2"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Laisky/go-utils/v6/agents/files"
@@ -221,6 +220,7 @@ func TestLostCommitUsesCurrentJournal(t *testing.T) {
 				return nil
 			}
 			helper := newClient(t, server, patientOptions, stopped)
+			var helperErr error
 			server.Fault = func(ctx context.Context, call fileiotest.Call) error {
 				switch {
 				case !committed && call.Applied && strings.Contains(call.Content, `"state":"committed"`):
@@ -228,9 +228,7 @@ func TestLostCommitUsesCurrentJournal(t *testing.T) {
 					if err := foreign.Write(ctx, testProject, testRoot+"log", "foreign\n", storage.WriteModeAppend, 0); err != nil {
 						return err
 					}
-					if err := helper.Transaction(ctx, testProject, testSession, func(storage.Engine) error { return nil }); err == nil {
-						return errors.New("the helper must stop before it finishes")
-					}
+					helperErr = helper.Transaction(ctx, testProject, testSession, func(storage.Engine) error { return nil })
 					return fileiotest.LostAcknowledgement()
 				case committed && !dead.Load() && call.Applied && call.Path == testRoot+"log" && call.Content == "one\n":
 					dead.Store(true)
@@ -244,6 +242,7 @@ func TestLostCommitUsesCurrentJournal(t *testing.T) {
 			}
 			err := transfer(t.Context(), newClient(t, server, patientOptions, gate), "one")
 			require.True(t, dead.Load())
+			require.ErrorIs(t, helperErr, errClientDied, "the helper must stop before it finishes")
 			if ownerStops {
 				require.ErrorIs(t, err, files.ErrOutcomeUnknown)
 				require.Equal(t, stateCommitted, controlState(t, server).State)
@@ -367,4 +366,46 @@ func TestObservationsExpire(t *testing.T) {
 	require.Len(t, engine.observed, 2)
 	now = now.Add(time.Hour)
 	require.True(t, engine.unchangedFor(session{path: "0"}, "v", time.Hour))
+}
+
+// TestCompletionConflictReplaysCurrentJournal interrupts completion with a
+// concurrent journal update for the same transaction, not a completed commit.
+func TestCompletionConflictReplaysCurrentJournal(t *testing.T) {
+	ctx, server := t.Context(), seedServer(t)
+	other := newClient(t, server, patientOptions, nil)
+	changed := false
+	server.Fault = func(ctx context.Context, call fileiotest.Call) error {
+		if changed || call.Applied || !strings.Contains(call.Content, `"state":"idle"`) {
+			return nil
+		}
+		changed = true
+		target := session{project: testProject, name: testSession, path: call.Path}
+		current, version, err := other.readControl(ctx, target)
+		require.NoError(t, err)
+		require.Equal(t, stateCommitted, current.State)
+		record, err := txn.Decode(current.Journal, testProject)
+		require.NoError(t, err)
+		// An ordinary writer changes the log. A helper records where to append
+		// now, but stops before replay, leaving the same transaction committed.
+		const logPath = testRoot + "log"
+		require.NoError(t, other.Write(ctx, testProject, logPath, "foreign\n", storage.WriteModeTruncate, 0))
+		info, logVersion, err := other.store.StatVersion(ctx, testProject, logPath)
+		require.NoError(t, err)
+		moved := false
+		for i := range record.Changes {
+			change := &record.Changes[i]
+			if change.Path == logPath {
+				require.Equal(t, txn.KindAppend, change.Kind)
+				change.BaseExists, change.BaseVersion, change.BaseSize = info.Exists, logVersion, info.SizeBytes
+				moved = true
+			}
+		}
+		require.True(t, moved)
+		return other.updateJournal(ctx, target, current, version, record)
+	}
+	require.NoError(t, transfer(ctx, newClient(t, server, patientOptions, nil), "one"))
+	require.True(t, changed)
+	require.Equal(t, stateIdle, controlState(t, server).State)
+	require.Equal(t, "foreign\none\n", server.Snapshot(testProject, testRoot)[testRoot+"log"])
+	require.Equal(t, "zero\none\n", server.Snapshot(testProject, testRoot)[testRoot+"marks"])
 }
