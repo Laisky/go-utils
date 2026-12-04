@@ -1,16 +1,18 @@
 # Memory transactions
 
-`memory.NewEngine` makes each operation on a session atomic, recoverable and
-serialized across engines, processes and clients. There is one engine and one
-consistency model. Applications need no new constructor, option or storage root.
+`memory.NewEngine` uses the strongest consistency boundary the storage backend
+offers. Applications need no new constructor, option or storage root. Local
+transactions use the existing filesystem; native FileIO batches use PostgreSQL.
 
 ## Which storage is covered
 
 | Storage passed to `memory.NewEngine` | Result |
 | --- | --- |
 | `local.NewEngine` on Linux, macOS, the BSDs, illumos and Windows | Transactions on the existing root |
-| `mcp.NewEngine`, `files.NewMCPStorage`, `storage.FromFilesStorage`, with a FileIO server that enforces file versions | Transactions on the existing files; no server change is needed |
-| Custom storage implementing `storage.TransactionalEngine` or `files.VersionedStorage`, including its owner method | Transactions |
+| `mcp.NewEngine`, `files.NewMCPStorage`, `storage.FromFilesStorage`, with native batch-capable FileIO | Native transactions on the existing physical project files |
+| An older FileIO server with only single-file versions | Compatibility with the existing journal protocol for cooperating clients; no atomicity against ordinary FileIO operations or project-quota rejection |
+| Custom storage implementing `storage.TransactionalEngine` or `files.AtomicStorage`, including its owner method | Transactions |
+| Custom storage implementing only `files.VersionedStorage` | Legacy journal compatibility; not equivalent to a server transaction |
 | A type that embeds one of the backends above, for example to encrypt content | The previous independent writes through that type's own methods, and one warning in the log. See [wrappers](#wrappers). |
 | Other custom storage, or a FileIO server without file versions | The previous independent writes, and one warning per storage type in the log |
 | `local.NewEngine` without suitable file locks: on AIX, Solaris, Plan 9, js or wasip1, or on a filesystem that does not support them | The previous independent writes, and one warning |
@@ -20,25 +22,29 @@ partial failure, a lost response or a concurrent call, events can be duplicated
 and updates lost. To remove it, upgrade the FileIO server, or implement one of
 these interfaces:
 
-- `files.VersionedStorage` needs atomic conditional writes and deletes of single
-  files, with version tokens that are never reused, even after a file is deleted.
-  The engine provides the multi-file protocol.
+- `files.AtomicStorage` provides a physical namespace revision, versioned reads,
+  and a durable all-or-none commit with same-request replay.
+- `files.VersionedStorage` provides single-file conditional writes and deletes.
+  Its legacy journal coordinates other journal participants, not ordinary writers.
 - `storage.TransactionalEngine` suits a backend with its own transactions, such
   as a database. Its documentation defines the contract.
 
-Server support is checked with a read that stores nothing, and the answer is kept
-for the life of the adapter. The previous behavior is only used if that check
-shows that the server has no versions. It is never used after a transaction has
-started, because of a connection error, or when a server stops returning
-versions. In that last case operations fail, so do not mix servers with and
-without versions.
+The client probes for native support by acquiring a read-only snapshot. Only a
+definitive unknown-tool response selects the existing compatibility path;
+authorization, transport, malformed responses, conflicts, quota failures and
+all failures after staging never trigger fallback. Roll out the server capability
+before depending on native guarantees, and finish the server rollout before
+mixing requests among instances. The old SDK journal was introduced on the
+development branch; if you evaluated that version, stop its writers and finish
+pending journal replay before switching those sessions to native batches. Leave
+previously stored memory files and ordinary FileIO untouched.
 
 ### Wrappers
 
 Embedding a backend in Go also promotes its transactional methods, which do not
 call the wrapper's own `Read` and `Write`. Using them could store unencrypted
-content. `NewEngine` therefore uses these methods only if `TransactionOwner` or
-`VersionOwner` returns the exact value passed to it, and a promoted owner method
+content. `NewEngine` therefore uses these methods only if `TransactionOwner`,
+`AtomicOwner` or `VersionOwner` returns the exact value passed to it, and a promoted owner method
 returns the embedded backend instead. To get transactions, a wrapper must
 override `Transaction`, wrap the view that its callback receives in the same way
 as its own methods, and override `TransactionOwner` to return itself. The
@@ -47,15 +53,21 @@ and `VersionOwner`.
 
 ## What is guaranteed
 
+These guarantees apply to native FileIO and supported local storage except where
+noted; the older per-file protocol is a compatibility path only.
+
 - **Atomic:** all events, facts, indexes, both metadata copies, watermarks and
   the processed-turn marker of an `AfterTurn` commit together, or none do.
-- **Recoverable:** an interrupted commit is finished by the next operation on its
-  session, in any process. Retry `AfterTurn` with the same `TurnID` and input
-  after any error; a committed turn is not applied again. The only exception is
-  an older version that changes the same files first. See
-  [upgrade](#upgrade-and-rollback).
-- **Serialized:** transactions of one session do not overlap. Different sessions
-  do not block each other.
+- **Recoverable:** local storage finishes durable published work on later calls.
+  Native FileIO either commits the whole batch with an outcome receipt or rolls
+  it back. After a lost acknowledgement the SDK retries the **same batch and
+  request ID**, not the callback. Retrying `AfterTurn` at the application level
+  requires using the same `TurnID` and original input.
+- **Conflict-safe:** competing operations can prepare in parallel. The server
+  checks the physical namespace revision and net project quota under its normal
+  writer boundary, shared with ordinary writes, deletes and renames. A stale
+  snapshot fails without modifying files. Unrelated sessions do not invalidate
+  one another, although mutations share the existing tenant quota lock.
 - **Not blocked by models:** model-assisted fact extraction runs on a snapshot,
   without holding the session. When its result is saved, decisions about facts
   that another turn changed in the meantime are dropped. Newer facts are never
@@ -302,10 +314,10 @@ persisted state:
 - **Local:** errors and real process exits at every commit step, repeatedly
   interrupted recovery, failed flushes, torn files, several processes, real
   permission failures, and randomized comparison with ordinary file operations.
-- **Remote:** every lost response and client failure, expired leases, delayed
-  requests, competing and delayed helpers, and changes by other programs. The test
-  server enforces the deployed protocol, but it is not evidence of a deployment's
-  durability.
+- **Remote:** SDK tests distinguish unsupported endpoints from ambiguous and
+  definitive failures. The FileIO server integration suite exercises native
+  PostgreSQL quota, conflicts and lost acknowledgements through the MCP boundary.
+  Legacy fixture tests cover journal replay, not native durability.
 - **Compatibility:** `agents/memory/testdata/legacy_session_v6.json` is an
   immutable storage tree written by the last release without transactions. Other
   tests change files like that release, with direct writes and no locks, during

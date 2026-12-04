@@ -38,8 +38,9 @@ var ErrTransactionsUnsupported = errors.New("storage does not support transactio
 //
 // Implementations must coordinate every writer to the destination. Wrapping a
 // legacy backend with a process-local mutex does not satisfy this contract.
-// Storage that implements files.VersionedStorage does not need to implement this
-// interface: memory.NewEngine builds equivalent transactions from file versions.
+// Storage implementing files.AtomicStorage can be adapted without implementing
+// this interface itself. Single-file versioning alone supports the legacy
+// memory journal, not native atomicity against ordinary writers or quota.
 type TransactionalEngine interface {
 	Engine
 	// TransactionOwner returns the storage whose operations Transaction uses. An
