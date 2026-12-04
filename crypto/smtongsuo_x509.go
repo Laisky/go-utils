@@ -381,6 +381,7 @@ func (t *Tongsuo) signX509CSR(ctx context.Context,
 		return nil, errors.Wrap(err, "verify issued certificate")
 	}
 
+	warnTongsuoPublicKey(csr.PublicKey, cryptowarn.CSRVerification, x509.SignatureAlgorithm(csr.SignatureAlgorithm))
 	warnTongsuoKey(parentPrikeyPem, true, cryptowarn.CertificateIssuance)
 	return certDer, nil
 }

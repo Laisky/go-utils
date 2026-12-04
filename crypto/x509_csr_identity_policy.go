@@ -41,7 +41,8 @@ func NewX509CertByCSRWithPolicy(parent *x509.Certificate, prikey crypto.PrivateK
 	if err != nil {
 		return nil, err
 	}
-	return authorizeX509IssuedCertificate(der, policy)
+	der, err = authorizeX509IssuedCertificate(der, policy)
+	return finishAcceptedX509CSR(request, der, err)
 }
 
 // NewX509SVIDByCSRWithPolicy requires the independently authorized SPIFFE ID and
@@ -63,7 +64,8 @@ func NewX509SVIDByCSRWithPolicy(parent *x509.Certificate, prikey crypto.PrivateK
 	if err != nil {
 		return nil, err
 	}
-	return authorizeX509IssuedCertificate(der, policy)
+	der, err = authorizeX509IssuedCertificate(der, policy)
+	return finishAcceptedX509CSR(request, der, err)
 }
 
 // preserveX509CSRSubjectAltName retains authorized original SAN bytes unless the

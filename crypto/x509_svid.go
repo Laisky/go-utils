@@ -195,7 +195,8 @@ func NewX509SVIDByCSR(parent *x509.Certificate, prikey crypto.PrivateKey, csrDER
 	if err := csr.CheckSignature(); err != nil {
 		return nil, errors.Wrap(err, "verify X.509-SVID CSR possession")
 	}
-	return issueAuthenticatedX509SVID(parent, prikey, csr, id, opts...)
+	der, err := issueAuthenticatedX509SVID(parent, prikey, csr, id, opts...)
+	return finishAcceptedX509CSR(csr, der, err)
 }
 
 // issueAuthenticatedX509SVID issues an internally authenticated request for the authorized ID.

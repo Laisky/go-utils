@@ -24,6 +24,11 @@ func recommendation(algorithm Algorithm, operation Operation, reason string) str
 		return "Use NewPQCTLSConfig for TLS or an authenticated protocol built with crypto/mlkem."
 	case Encryption, Decryption:
 		return "Use SealByPQCHPKE when both peers support its profile; raw ML-KEM is not ciphertext."
+	case CSRVerification:
+		if reason == insecure {
+			return "Retire weak enrollment keys or digests and use ML-DSA PKI when enrollment peers support it."
+		}
+		return "Use ML-DSA CSR keys when enrollment peers support them."
 	case CertificateIssuance, CSRIssuance, CRLIssuance, CRLVerification, CertificateVerification:
 		return "Use ML-DSA PKI after upgrading trust stores and peers."
 	case KeyGeneration:

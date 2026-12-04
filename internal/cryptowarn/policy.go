@@ -56,6 +56,7 @@ const (
 	JWTSigning
 	JWTVerification
 	Digest
+	CSRVerification
 	endOperation
 )
 
@@ -78,7 +79,7 @@ var operationNames = [...]string{
 	CertificateIssuance: "certificate_issuance", CSRIssuance: "csr_issuance",
 	CRLIssuance: "crl_issuance", CRLVerification: "crl_verification",
 	CertificateVerification: "certificate_verification", JWTSigning: "jwt_signing",
-	JWTVerification: "jwt_verification", Digest: "digest",
+	JWTVerification: "jwt_verification", Digest: "digest", CSRVerification: "csr_verification",
 }
 
 var seen [endAlgorithm][endOperation][2]atomic.Bool

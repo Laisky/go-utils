@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/Laisky/errors/v2"
+
+	"github.com/Laisky/go-utils/v7/internal/cryptowarn"
 )
 
 type signCSROption struct {
@@ -331,7 +333,18 @@ func newX509CertByCSR(parent *x509.Certificate, prikey crypto.PrivateKey, csrDer
 		return nil, errors.Wrap(err, "verify csr signature")
 	}
 
-	return signAuthenticatedX509CSR(parent, prikey, csr, allowEmptySubject, opts...)
+	certDer, err = signAuthenticatedX509CSR(parent, prikey, csr, allowEmptySubject, opts...)
+	return finishAcceptedX509CSR(csr, certDer, err)
+}
+
+// finishAcceptedX509CSR classifies the verified request only after the entire
+// enrollment succeeds, including endpoint-specific post-issuance authorization.
+// Keep signature validation and its error context at each existing boundary.
+func finishAcceptedX509CSR(csr *x509.CertificateRequest, der []byte, err error) ([]byte, error) {
+	if err == nil {
+		cryptowarn.PublicKey(csr.PublicKey, cryptowarn.CSRVerification, csr.SignatureAlgorithm)
+	}
+	return der, err
 }
 
 // validateX509CSRSigner checks the required parent and private key before issuance.
