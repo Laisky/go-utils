@@ -4,10 +4,12 @@ import (
 	"time"
 
 	"github.com/Laisky/errors/v2"
+
+	"github.com/Laisky/go-utils/v7/agents/files"
 )
 
 // ErrBudgetExceeded reports an exhausted local read or search resource budget.
-var ErrBudgetExceeded = errors.New("local storage resource budget exceeded")
+var ErrBudgetExceeded error = files.StorageBudgetError("local storage resource budget exceeded")
 
 // Limits controls per-operation resource use. Zero fields select defaults;
 // negative fields are rejected. Configuration is trusted application policy,

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Laisky/errors/v2"
 	"github.com/klauspost/compress/zstd"
@@ -104,6 +106,103 @@ func extractInputText(items []ResponseItem) string {
 	}
 
 	return strings.Join(parts, "\n")
+}
+
+const memorySearchQueryLimit = 4096
+
+// memoryRecallQuery derives a bounded UTF-8 backend query independently of model input.
+func memoryRecallQuery(items []ResponseItem) string {
+	const limit = memorySearchQueryLimit
+	var query strings.Builder
+	full := false
+	appendText := func(text string) {
+		if full || strings.TrimSpace(text) == "" {
+			return
+		}
+		if query.Len() > 0 {
+			query.WriteByte('\n')
+		} else {
+			text = strings.TrimLeftFunc(text, unicode.IsSpace)
+		}
+		remaining := limit - query.Len()
+		if len(text) > remaining {
+			end := remaining
+			for end > 0 && !utf8.RuneStart(text[end]) {
+				end--
+			}
+			query.WriteString(text[:end])
+			// Stop here, even when a partial rune left one or more unused bytes.
+			full = true
+			return
+		}
+		query.WriteString(text)
+		full = query.Len() == limit
+	}
+	for _, item := range items {
+		for _, part := range item.Content {
+			appendText(part.Text)
+		}
+		appendText(item.Output)
+		if full {
+			break
+		}
+	}
+	return strings.TrimSpace(query.String())
+}
+
+// memoryRankingQuery adds a bounded tail sample to the backend query for fact
+// and insight relevance. Reverse traversal lets later messages and trailing
+// instructions compete without scanning or searching the full prompt per fact.
+func memoryRankingQuery(items []ResponseItem, head string) string {
+	chunks := make([]string, 0, 8)
+	remaining := memorySearchQueryLimit
+	// Blank text must not use up the sample, but inspecting it is bounded as well.
+	blank := 16 * memorySearchQueryLimit
+	appendTail := func(text string) {
+		inspected := text[len(text)-min(blank, len(text)):]
+		trimmed := len(inspected) - len(strings.TrimRightFunc(inspected, unicode.IsSpace))
+		blank, text = blank-trimmed, text[:len(text)-trimmed]
+		if remaining == 0 {
+			return
+		}
+		// Limit the scan even when the entire trailing fragment is whitespace.
+		if len(text) > remaining {
+			start := len(text) - remaining
+			for start < len(text) && !utf8.RuneStart(text[start]) {
+				start++
+			}
+			remaining = 0
+			text = text[start:]
+		} else {
+			remaining -= len(text)
+		}
+		text = strings.TrimSpace(text)
+		if text != "" {
+			chunks = append(chunks, text)
+			remaining = max(remaining-1, 0)
+		}
+	}
+	for i := len(items) - 1; i >= 0 && remaining > 0; i-- {
+		item := items[i]
+		appendTail(item.Output)
+		for j := len(item.Content) - 1; j >= 0 && remaining > 0; j-- {
+			appendTail(item.Content[j].Text)
+		}
+	}
+	if remaining > 0 || len(chunks) == 0 {
+		return head
+	}
+	var tail strings.Builder
+	for i := len(chunks) - 1; i >= 0; i-- {
+		if tail.Len() > 0 {
+			tail.WriteByte('\n')
+		}
+		tail.WriteString(chunks[i])
+	}
+	if suffix := tail.String(); suffix != head {
+		return head + "\n" + suffix
+	}
+	return head
 }
 
 // estimateTokens estimates token count conservatively from response items and returns estimated tokens.

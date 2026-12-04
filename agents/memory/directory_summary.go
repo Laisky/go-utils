@@ -34,19 +34,23 @@ const (
 func (engine *StandardEngine) ListDirWithAbstract(
 	ctx context.Context, project, sessionID, listPath string, depth, limit int,
 ) ([]DirectorySummary, error) {
-	if strings.TrimSpace(project) == "" {
-		return nil, errors.New("project is required")
+	root, err := validateSummaryRequest(project, sessionID, listPath)
+	if err != nil {
+		return nil, err
 	}
-	if err := validateSessionID(sessionID); err != nil {
-		return nil, errors.Wrap(err, "validate summary session")
-	}
-	root := strings.TrimSpace(listPath)
-	if root == "" {
-		root = sessionBasePath(sessionID)
-	}
-	if err := validateSummaryPath(sessionBasePath(sessionID), root); err != nil {
-		return nil, errors.Wrap(err, "validate summary root")
-	}
+	ctx, cancel := context.WithTimeout(ctx, summaryTimeout)
+	defer cancel()
+	return atomicRead(ctx, engine, project, sessionID,
+		func(bound *StandardEngine) ([]DirectorySummary, error) {
+			return bound.listDirWithAbstract(ctx, project, root, depth, limit)
+		})
+}
+
+// listDirWithAbstract summarizes a validated root within the caller's deadline
+// and transaction, if any.
+func (engine *StandardEngine) listDirWithAbstract(
+	ctx context.Context, project, root string, depth, limit int,
+) ([]DirectorySummary, error) {
 	if depth <= 0 {
 		depth = 8
 	}
@@ -55,8 +59,6 @@ func (engine *StandardEngine) ListDirWithAbstract(
 		limit = maxSummaryDirectories
 	}
 	limit = min(limit, maxSummaryDirectories)
-	ctx, cancel := context.WithTimeout(ctx, summaryTimeout)
-	defer cancel()
 	// Include initialization and retries in the actual HTTP-attempt budget. Local
 	// and custom backends remain subject to the bounded logical call loop below.
 	// The root is additional to the caller's child-entry limit, including its I/O.
@@ -67,7 +69,7 @@ func (engine *StandardEngine) ListDirWithAbstract(
 	if err := ctx.Err(); err != nil {
 		return nil, errors.Wrap(err, "summary context")
 	}
-	entries, _, err := engine.storage.List(ctx, project, root, depth, limit)
+	entries, err := engine.listEntries(ctx, project, root, depth, limit)
 	if err != nil {
 		return nil, errors.Wrap(err, "list summary entries")
 	}
@@ -88,6 +90,25 @@ func (engine *StandardEngine) ListDirWithAbstract(
 		result = append(result, summary)
 	}
 	return result, nil
+}
+
+// validateSummaryRequest validates the namespace and resolves the canonical
+// summary root without performing storage I/O or changing caller namespace values.
+func validateSummaryRequest(project, sessionID, listPath string) (string, error) {
+	if strings.TrimSpace(project) == "" {
+		return "", errors.New("project is required")
+	}
+	if err := validateSessionID(sessionID); err != nil {
+		return "", errors.Wrap(err, "validate summary session")
+	}
+	root := strings.TrimSpace(listPath)
+	if root == "" {
+		root = sessionBasePath(sessionID)
+	}
+	if err := validateSummaryPath(sessionBasePath(sessionID), root); err != nil {
+		return "", errors.Wrap(err, "validate summary root")
+	}
+	return root, nil
 }
 
 // validateSummaryPath rejects noncanonical or out-of-subtree paths before I/O.

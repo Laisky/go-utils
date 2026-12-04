@@ -178,14 +178,11 @@ Output includes:
 
 ### 5.2 `AfterTurn` Pipeline
 
-**Persistence limitation:** `AfterTurn` suppresses a sequential repeat of a
-successfully recorded turn only while its `TurnID` remains in
-`processed_turn_ids` (bounded by `MaxProcessedTurns`). This is not atomic
-persistence or exactly-once processing. Retries after partial failures or
-ambiguous acknowledgements, and concurrent calls from independent engines,
-can duplicate events or lose updates. See [recovery and concurrency
-limitations](../../agents/memory/transaction_safety.md). Issue #145 remains
-unresolved.
+With local storage that supports file locks and version-enforcing FileIO servers, the persistence steps
+below are one atomic, recoverable transaction, serialized per session. The
+model-assisted part of step 6 runs earlier, on a snapshot, without holding the
+session. See [memory transactions](../memory-transactions.md), including for
+storage without transactions, which uses the order below with independent writes.
 
 `AfterTurn` checks retained completed-turn IDs and follows this sequence:
 
@@ -387,12 +384,12 @@ Reliability model in current implementation:
 - Validation failures return typed `ValidationError` with stable codes.
 - Most storage/read/write failures are wrapped and returned immediately.
 - Search failures inside `BeforeTurn` are non-fatal by design (best-effort retrieval).
-- Compaction failure during `BeforeTurn` does not fail the turn; request proceeds with current assembly.
-- Meta update inside compaction path is best effort (`loadMeta` failure is tolerated).
+- In a transaction, failures on required state abort the whole operation, including `BeforeTurn` compaction. Metrics and search remain best effort.
+- Without transactions, a compaction failure during `BeforeTurn` does not fail the turn, and the metadata update inside compaction is best effort (`loadMeta` failure is tolerated).
 
 Operational implications:
 
-- The design favors turn availability over strict maintenance consistency.
-- `AfterTurn` suppresses only sequential repeats of successfully recorded turns while their IDs remain retained; partial-failure retries and concurrent writes are not guaranteed safe. See [the persistence contract](../../agents/memory/transaction_safety.md).
-- Without external transaction support, partial multi-file persistence remains possible during abrupt failures.
+- Maintenance stages commit independently, so one failed stage cannot undo another.
+- `AfterTurn` recognizes repeated turns only while their IDs remain retained.
+- Storage without transactions can still be left partially updated by a failure. See [memory transactions](../memory-transactions.md).
 - The system already has the structure for richer lifecycle management, but today it does not perform autonomous semantic consolidation across multiple memories; maintenance is operational, and semantic extraction remains turn-local.

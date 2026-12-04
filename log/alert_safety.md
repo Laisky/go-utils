@@ -36,6 +36,15 @@ retains the existing standard `net/http` client with the alert timeout.
 `WithAlertPushTimeout` still bounds every request through its context; a shorter
 client timeout also applies. Close cancels in-flight requests rather than flushing.
 
+GraphQL reads at most 1 MiB of the final response, after any decompression by
+the transport. This fixed budget bounds the response-processing work done by
+Alert. A complete JSON reply within the budget still succeeds with extra data
+following it. If the reply needs more bytes, delivery is logged as failed even
+if the server accepted the alert. GraphQL uses the caller's original HTTP client
+without wrapping the transport or mutating its response. The budget does not
+cover reads in caller-provided redirect callbacks, net/http's own redirect
+handling, or buffering inside a custom transport.
+
 HTTP endpoints and redirects remain supported. Go 307/308 redirects can replay
 the GraphQL POST body, including its token and message, and custom headers can
 be forwarded to another origin. Choose destinations and redirect policy suitable

@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/Laisky/errors/v2"
+	"github.com/Laisky/zap"
 
 	storageengine "github.com/Laisky/go-utils/v7/agents/memory/storage"
+	"github.com/Laisky/go-utils/v7/log"
 )
 
 // loadActiveFactsIndex loads the exact active-facts index or rebuilds it.
@@ -84,6 +86,17 @@ func (engine *StandardEngine) rebuildActiveFactsIndex(
 	index := ActiveFactsIndex{
 		UpdatedAt: engine.conf.TimeNow().UTC().Format(time.RFC3339),
 		Facts:     active,
+	}
+	// The rebuilt index only saves work, so failing to keep it, for example on a
+	// read-only root, must not fail the transaction.
+	if optional, ok := engine.optionalWrites(); ok {
+		if err = optional.writeActiveFactsIndex(ctx, project, sessionID, index); err != nil {
+			log.Shared.Debug("rebuilt memory facts index was not stored", zap.Error(err))
+		}
+		return index, nil
+	}
+	if engine.inTransaction() {
+		return index, nil // A failed write here would abort the transaction.
 	}
 	if err = engine.writeActiveFactsIndex(ctx, project, sessionID, index); err != nil {
 		return ActiveFactsIndex{}, errors.Wrap(err, "write rebuilt active facts index")
@@ -160,8 +173,10 @@ func (engine *StandardEngine) loadWatermarks(ctx context.Context, project, sessi
 	}
 
 	var watermarks MemoryWatermarks
-	if err = json.Unmarshal([]byte(body), &watermarks); err != nil {
-		return MemoryWatermarks{}, errors.Wrap(err, "unmarshal watermarks")
+	if err = decodeDocument(body, &watermarks); err != nil {
+		// These are only counters, so start again instead of failing every turn.
+		log.Shared.Debug("memory watermarks are damaged and start again", zap.Error(err))
+		return MemoryWatermarks{}, nil
 	}
 
 	return watermarks, nil
@@ -243,6 +258,35 @@ func (engine *StandardEngine) writeMetrics(
 	}
 
 	return nil
+}
+
+// recordMetrics stages telemetry that commits with the active transaction, or
+// records it best-effort without one. It never fails the operation. A nil
+// mutation initializes the metrics record if absent.
+func (engine *StandardEngine) recordMetrics(
+	ctx context.Context, project, sessionID string, update func(*MemoryMetrics),
+) {
+	if optional, ok := engine.optionalWrites(); ok {
+		optional.recordMetrics(ctx, project, sessionID, update)
+		return
+	}
+	if view, ok := engine.storage.(*transactionStorage); ok {
+		if update == nil {
+			view.metrics.ensure = true
+		} else {
+			view.metrics.update = append(view.metrics.update, update)
+		}
+		return
+	}
+	var err error
+	if update == nil {
+		err = engine.ensureMetrics(ctx, project, sessionID)
+	} else {
+		err = engine.mutateMetrics(ctx, project, sessionID, update)
+	}
+	if err != nil {
+		log.Shared.Debug("memory metrics were not stored", zap.Error(err))
+	}
 }
 
 // mutateMetrics loads, updates, and rewrites metrics in one helper.
