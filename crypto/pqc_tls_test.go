@@ -71,6 +71,10 @@ func TestPQCTLSConfigValidation(t *testing.T) {
 	require.Error(t, err)
 	_, err = gcrypto.NewPQCTLSConfig(nil, tls.X25519MLKEM768, tls.CurveP384)
 	require.Error(t, err)
+	// The v6 API never accepts the pure-ML-KEM-1024 group ID added in Go 1.27,
+	// even if the caller happens to build this module with that toolchain.
+	_, err = gcrypto.NewPQCTLSConfig(nil, tls.CurveID(0x0202))
+	require.Error(t, err)
 	_, err = gcrypto.NewPQCTLSConfig(&tls.Config{MaxVersion: tls.VersionTLS12}, tls.X25519MLKEM768)
 	require.Error(t, err)
 	base.GetConfigForClient = func(*tls.ClientHelloInfo) (*tls.Config, error) { return nil, nil }

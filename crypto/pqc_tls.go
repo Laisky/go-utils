@@ -7,7 +7,7 @@ import (
 )
 
 // NewPQCTLSConfig returns a copy of base restricted to TLS 1.3 and the
-// supplied post-quantum key-exchange groups. A nil base starts with Go's
+// supplied hybrid post-quantum key-exchange groups. A nil base starts with Go's
 // defaults; at least one group is required and classical fallback is not
 // allowed. Configure certificate verification normally: PQ key exchange
 // does not by itself require a post-quantum peer certificate.
@@ -23,9 +23,7 @@ func NewPQCTLSConfig(base *tls.Config, groups ...tls.CurveID) (*tls.Config, erro
 		switch group {
 		case tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024:
 		default:
-			if !isPurePQCTLSGroup(group) {
-				return nil, errors.Errorf("unsupported post-quantum TLS key-exchange group: %v", group)
-			}
+			return nil, errors.Errorf("unsupported hybrid post-quantum TLS key-exchange group: %v", group)
 		}
 	}
 
