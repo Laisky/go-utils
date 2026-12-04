@@ -9,12 +9,11 @@ import (
 	"encoding/hex"
 	"hash"
 	"io"
-	"sync/atomic"
 
 	"github.com/Laisky/errors/v2"
 	"github.com/cespare/xxhash"
 
-	"github.com/Laisky/go-utils/v6/log"
+	"github.com/Laisky/go-utils/v6/internal/cryptowarn"
 )
 
 // HashSHA128String calculates the SHA-1 digest of val and returns it as a lowercase hex string.
@@ -24,6 +23,7 @@ import (
 //
 // Deprecated: use Hash instead
 func HashSHA128String(val string) string {
+	cryptowarn.Warn(cryptowarn.SHA1, cryptowarn.Digest, 0)
 	b := sha1.Sum([]byte(val))
 	return hex.EncodeToString(b[:])
 }
@@ -61,14 +61,6 @@ func (h HashType) String() string {
 	return string(h)
 }
 
-// Weak-algorithm diagnostics have a fixed per-algorithm, per-process budget.
-// Claim the budget before logging: a logging hook can itself construct a hasher,
-// so holding a sync.Once/mutex across the callback would permit a deadlock.
-var (
-	md5WarningLogged  atomic.Bool
-	sha1WarningLogged atomic.Bool
-)
-
 // Hasher returns a fresh hash state for the selected algorithm.
 // MD5 and SHA1 remain available for compatibility. Each emits at most one warning
 // per process, independent of call count, work factors, and concurrent callers.
@@ -76,14 +68,10 @@ var (
 func (h HashType) Hasher() (hash.Hash, error) {
 	switch h {
 	case HashTypeMD5:
-		if md5WarningLogged.CompareAndSwap(false, true) {
-			log.Shared.Warn("md5 is not safe for cryptographic use; legacy compatibility only (once per process)")
-		}
+		cryptowarn.Warn(cryptowarn.MD5, cryptowarn.Digest, 0)
 		return md5.New(), nil
 	case HashTypeSha1:
-		if sha1WarningLogged.CompareAndSwap(false, true) {
-			log.Shared.Warn("sha1 is not safe for cryptographic use; legacy compatibility only (once per process)")
-		}
+		cryptowarn.Warn(cryptowarn.SHA1, cryptowarn.Digest, 0)
 		return sha1.New(), nil
 	case HashTypeSha256:
 		return sha256.New(), nil

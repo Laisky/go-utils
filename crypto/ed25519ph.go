@@ -6,6 +6,8 @@ import (
 	"crypto/sha512"
 	"io"
 
+	"github.com/Laisky/go-utils/v6/internal/cryptowarn"
+
 	"github.com/Laisky/errors/v2"
 )
 
@@ -27,6 +29,7 @@ func SignByEd25519ph(prikey ed25519.PrivateKey, reader io.Reader) ([]byte, error
 	if err != nil {
 		return nil, errors.Wrap(err, "sign Ed25519ph message")
 	}
+	cryptowarn.Warn(cryptowarn.Ed25519, cryptowarn.Signing, 0)
 	return signature, nil
 }
 
@@ -50,5 +53,6 @@ func VerifyByEd25519ph(pubkey ed25519.PublicKey, reader io.Reader, signature []b
 	if err := ed25519.VerifyWithOptions(pubkey, hasher.Sum(nil), signature, options); err != nil {
 		return errors.Wrap(err, "verify Ed25519ph signature")
 	}
+	cryptowarn.PublicKey(pubkey, cryptowarn.Verification, 0)
 	return nil
 }
