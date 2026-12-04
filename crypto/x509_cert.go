@@ -125,6 +125,10 @@ func NewX509Cert(prikey crypto.PrivateKey, opts ...X509CertOption) (certDer []by
 		opt.pubkey = Prikey2Pubkey(prikey)
 	}
 
+	if err := applyX509SubjectKeyUsage(tpl, opt.pubkey, opt.explicitKeyUsage); err != nil {
+		return nil, err
+	}
+
 	// CreateCertificate x509.CreateCertificate will auto generate subject key id for ca template
 	if !opt.isCA {
 		if tpl.SubjectKeyId, err = X509CertSubjectKeyID(opt.pubkey); err != nil {

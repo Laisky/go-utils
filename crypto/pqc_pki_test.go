@@ -30,6 +30,7 @@ func TestMLDSAPKI(t *testing.T) {
 			ca, err := x509.ParseCertificate(caDER)
 			require.NoError(t, err)
 			require.Equal(t, x509.MLDSA, ca.PublicKeyAlgorithm)
+			require.Equal(t, x509.KeyUsageDigitalSignature|x509.KeyUsageCertSign|x509.KeyUsageCRLSign, ca.KeyUsage)
 
 			key, err := mldsa.GenerateKey(params)
 			require.NoError(t, err)
@@ -59,6 +60,7 @@ func TestMLDSAPKI(t *testing.T) {
 			require.NoError(t, err)
 			leaf, err := x509.ParseCertificate(leafDER)
 			require.NoError(t, err)
+			require.Equal(t, x509.KeyUsageDigitalSignature, leaf.KeyUsage)
 			roots := x509.NewCertPool()
 			roots.AddCert(ca)
 			_, err = leaf.Verify(x509.VerifyOptions{Roots: roots, DNSName: "pqc.example"})
