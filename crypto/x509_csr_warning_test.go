@@ -80,6 +80,7 @@ func TestAcceptedCSRWarnings(t *testing.T) {
 	require.Equal(t, count+1, observed.Len())
 	require.Equal(t, "certificate_issuance", observed.All()[count].ContextMap()["operation"])
 	require.Equal(t, "rsa", observed.All()[count].ContextMap()["algorithm"])
+	t.Run("Tongsuo", func(t *testing.T) { testTongsuoCSRWarning(t, observed) })
 }
 
 // testRejectedCSRWarnings checks rejection without consuming successful budgets.
@@ -146,4 +147,34 @@ func csrWarningSuccessfulIssuances(t *testing.T, ca *x509.Certificate, key, rsaK
 	weak := newCSRSignatureTestRequest(t, rsaKey, x509.SHA1WithRSA)
 	_, err = NewX509CertByCSRWithPolicy(ca, key, weak, allow)
 	require.NoError(t, err)
+}
+
+// testTongsuoCSRWarning exercises the separate tool-backed issuance boundary.
+func testTongsuoCSRWarning(t *testing.T, observed *observer.ObservedLogs) {
+	t.Helper()
+	path, err := exec.LookPath("tongsuo")
+	if err != nil {
+		t.Skip("Tongsuo is not installed")
+	}
+	engine, err := NewTongsuo(path)
+	require.NoError(t, err)
+	caKey, caDER, err := engine.NewPrikeyAndCert(t.Context(),
+		WithX509CertCommonName("local SM2 issuer"), WithX509CertIsCA())
+	require.NoError(t, err)
+	key, err := engine.NewPrikey(t.Context())
+	require.NoError(t, err)
+	request, err := engine.NewX509CSR(t.Context(), key, WithX509CSRCommonName("local SM2 request"))
+	require.NoError(t, err)
+	require.Empty(t, observed.FilterField(zap.String("algorithm", "sm2")).
+		FilterField(zap.String("operation", "csr_verification")).All())
+	for range 2 {
+		der, err := engine.NewX509CertByCSR(t.Context(), caDER, caKey, request)
+		require.NoError(t, err)
+		require.NotEmpty(t, der)
+	}
+	entries := observed.FilterField(zap.String("algorithm", "sm2")).
+		FilterField(zap.String("operation", "csr_verification")).All()
+	require.Len(t, entries, 1)
+	require.Len(t, entries[0].ContextMap(), 4)
+	require.Equal(t, "not_quantum_resistant", entries[0].ContextMap()["reason"])
 }
