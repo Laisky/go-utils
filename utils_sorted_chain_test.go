@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/go-utils/v6/common"
+	"github.com/Laisky/go-utils/v7/common"
 )
 
 // TestCombineSortedChain verifies that CombineSortedChain rejects an empty channel list and merges one or more

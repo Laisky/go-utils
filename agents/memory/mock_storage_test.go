@@ -9,7 +9,7 @@ import (
 
 	"github.com/Laisky/errors/v2"
 
-	"github.com/Laisky/go-utils/v6/agents/files"
+	"github.com/Laisky/go-utils/v7/agents/files"
 )
 
 // memoryStorageMock is an in-memory implementation of files.Storage for tests.

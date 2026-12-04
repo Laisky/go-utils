@@ -10,7 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	gcrypto "github.com/Laisky/go-utils/v6/crypto"
+	gcrypto "github.com/Laisky/go-utils/v7/crypto"
 )
 
 // outputLinkFixture holds a disposable work directory and an outside victim.

@@ -5,8 +5,8 @@ import (
 
 	"github.com/Laisky/zap"
 
-	"github.com/Laisky/go-utils/v6/json"
-	"github.com/Laisky/go-utils/v6/log"
+	"github.com/Laisky/go-utils/v7/json"
+	"github.com/Laisky/go-utils/v7/log"
 )
 
 type prettyBuildInfoOption struct {

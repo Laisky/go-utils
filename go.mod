@@ -1,6 +1,6 @@
-module github.com/Laisky/go-utils/v6
+module github.com/Laisky/go-utils/v7
 
-go 1.26.0
+go 1.27.0
 
 require (
 	github.com/Laisky/errors/v2 v2.0.1
@@ -12,6 +12,7 @@ require (
 	github.com/alexvec/go-bip39 v1.1.0
 	github.com/brianvoe/gofakeit/v6 v6.23.2
 	github.com/cespare/xxhash v1.1.0
+	github.com/cloudflare/circl v1.6.5
 	github.com/corvus-ch/shamir v1.0.1
 	github.com/deckarep/golang-set/v2 v2.1.0
 	github.com/emmansun/gmsm v0.45.1

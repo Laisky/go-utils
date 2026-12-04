@@ -21,8 +21,8 @@ import (
 	"github.com/Laisky/errors/v2"
 	"github.com/spf13/cobra"
 
-	gutils "github.com/Laisky/go-utils/v6"
-	gcrypto "github.com/Laisky/go-utils/v6/crypto"
+	gutils "github.com/Laisky/go-utils/v7"
+	gcrypto "github.com/Laisky/go-utils/v7/crypto"
 )
 
 // init registers three commands on the root command and binds their flags: "certinfo" with --remote/-r (TCP
@@ -56,7 +56,7 @@ var tlsInfoCMD = &cobra.Command{
 
 		Install:
 
-	      go install github.com/Laisky/go-utils/v6/cmd/gutils@latest
+	      go install github.com/Laisky/go-utils/v7/cmd/gutils@latest
 
 		Examples:
 

@@ -8,8 +8,8 @@ import (
 
 	"github.com/Laisky/errors/v2"
 
-	"github.com/Laisky/go-utils/v6/algorithm"
-	"github.com/Laisky/go-utils/v6/common"
+	"github.com/Laisky/go-utils/v7/algorithm"
+	"github.com/Laisky/go-utils/v7/common"
 )
 
 // UniqueStrings remove duplicate string in slice

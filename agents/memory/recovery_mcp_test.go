@@ -8,8 +8,8 @@ import (
 	"github.com/Laisky/errors/v2"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/go-utils/v6/agents/files"
-	storageengine "github.com/Laisky/go-utils/v6/agents/memory/storage"
+	"github.com/Laisky/go-utils/v7/agents/files"
+	storageengine "github.com/Laisky/go-utils/v7/agents/memory/storage"
 )
 
 // recoveryWriteCaller applies real mock-backend writes and can lose one raw

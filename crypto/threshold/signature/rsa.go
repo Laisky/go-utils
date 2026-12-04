@@ -8,8 +8,8 @@ import (
 	"github.com/Laisky/errors/v2"
 	"github.com/niclabs/tcrsa"
 
-	gutils "github.com/Laisky/go-utils/v6"
-	gcrypto "github.com/Laisky/go-utils/v6/crypto"
+	gutils "github.com/Laisky/go-utils/v7"
+	gcrypto "github.com/Laisky/go-utils/v7/crypto"
 )
 
 // minRSAPublicKeyBits is the minimum accepted RSA modulus size for threshold

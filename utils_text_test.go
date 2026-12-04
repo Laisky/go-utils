@@ -9,7 +9,7 @@ import (
 	"github.com/Laisky/zap"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/go-utils/v6/log"
+	"github.com/Laisky/go-utils/v7/log"
 )
 
 // TestRegexNamedSubMatch2 verifies that RegexNamedSubMatch2 extracts named capture groups from a pipe-separated

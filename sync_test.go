@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sync/errgroup"
 
-	"github.com/Laisky/go-utils/v6/log"
+	"github.com/Laisky/go-utils/v7/log"
 )
 
 // TestMutex verifies Mutex semantics: TryLock succeeds only when unlocked, TryRelease succeeds only when locked,

@@ -16,8 +16,8 @@ import (
 	"github.com/Laisky/errors/v2"
 	"github.com/Laisky/zap"
 
-	gutils "github.com/Laisky/go-utils/v6"
-	glog "github.com/Laisky/go-utils/v6/log"
+	gutils "github.com/Laisky/go-utils/v7"
+	glog "github.com/Laisky/go-utils/v7/log"
 )
 
 // X509CertSerialNumberGenerator x509 certificate serial number generator

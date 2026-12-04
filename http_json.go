@@ -12,9 +12,9 @@ import (
 	"github.com/Laisky/go-chaining"
 	"github.com/Laisky/zap"
 
-	"github.com/Laisky/go-utils/v6/internal/netdiag"
-	"github.com/Laisky/go-utils/v6/json"
-	"github.com/Laisky/go-utils/v6/log"
+	"github.com/Laisky/go-utils/v7/internal/netdiag"
+	"github.com/Laisky/go-utils/v7/json"
+	"github.com/Laisky/go-utils/v7/log"
 )
 
 // RequestData http request

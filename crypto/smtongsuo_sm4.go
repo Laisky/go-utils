@@ -12,7 +12,7 @@ import (
 	"github.com/Laisky/zap"
 	"github.com/emmansun/gmsm/sm4"
 
-	glog "github.com/Laisky/go-utils/v6/log"
+	glog "github.com/Laisky/go-utils/v7/log"
 )
 
 // SM4-CBC formats implemented in this file.

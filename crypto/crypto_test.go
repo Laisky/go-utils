@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	gutils "github.com/Laisky/go-utils/v6"
+	gutils "github.com/Laisky/go-utils/v7"
 )
 
 // TestRSAEncrypt verifies that 100 KiB of random data encrypted by the deprecated RSAEncrypt alias

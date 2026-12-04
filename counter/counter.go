@@ -11,8 +11,8 @@ import (
 	"github.com/Laisky/errors/v2"
 	"github.com/Laisky/zap"
 
-	gutils "github.com/Laisky/go-utils/v6"
-	"github.com/Laisky/go-utils/v6/log"
+	gutils "github.com/Laisky/go-utils/v7"
+	"github.com/Laisky/go-utils/v7/log"
 )
 
 // Int64CounterItf counter for int64

@@ -5,7 +5,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/Laisky/go-utils/v6/log"
+	"github.com/Laisky/go-utils/v7/log"
 )
 
 var onlyOneSignalHandler = make(chan struct{})

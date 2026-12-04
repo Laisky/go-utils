@@ -10,10 +10,10 @@ import (
 	"github.com/Laisky/errors/v2"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/go-utils/v6/agents/files"
-	memorystorage "github.com/Laisky/go-utils/v6/agents/memory/storage"
-	"github.com/Laisky/go-utils/v6/agents/memory/storage/local"
-	mcpstorage "github.com/Laisky/go-utils/v6/agents/memory/storage/mcp"
+	"github.com/Laisky/go-utils/v7/agents/files"
+	memorystorage "github.com/Laisky/go-utils/v7/agents/memory/storage"
+	"github.com/Laisky/go-utils/v7/agents/memory/storage/local"
+	mcpstorage "github.com/Laisky/go-utils/v7/agents/memory/storage/mcp"
 )
 
 const (

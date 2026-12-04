@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/go-utils/v6/log"
+	"github.com/Laisky/go-utils/v7/log"
 )
 
 // TestTimeZone verifies that a time parsed with a +10:00 offset reports a zero offset in TimeZoneUTC and a +08:00

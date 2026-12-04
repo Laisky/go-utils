@@ -7,7 +7,7 @@ import (
 	"github.com/Laisky/zap"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/go-utils/v6/log"
+	"github.com/Laisky/go-utils/v7/log"
 )
 
 // TestPassword verifies that a hash produced by GeneratePasswordHash validates with
@@ -50,7 +50,7 @@ func ExampleGeneratePasswordHash() {
 //
 // goos: linux
 // goarch: amd64
-// pkg: github.com/Laisky/go-utils/v6/crypto
+// pkg: github.com/Laisky/go-utils/v7/crypto
 // cpu: Intel(R) Xeon(R) Gold 5320 CPU @ 2.20GHz
 // BenchmarkGeneratePasswordHash
 // BenchmarkGeneratePasswordHash/generate

@@ -1,5 +1,3 @@
-//go:build go1.27
-
 package crypto_test
 
 import (
@@ -13,7 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	gcrypto "github.com/Laisky/go-utils/v6/crypto"
+	gcrypto "github.com/Laisky/go-utils/v7/crypto"
 )
 
 // TestMLDSAPKI exercises Go-native key formats, CSR issuance, CRLs, and TLS.

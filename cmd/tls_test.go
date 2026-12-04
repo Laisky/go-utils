@@ -12,9 +12,9 @@ import (
 
 	"github.com/Laisky/zap"
 
-	gutils "github.com/Laisky/go-utils/v6"
-	gcrypto "github.com/Laisky/go-utils/v6/crypto"
-	glog "github.com/Laisky/go-utils/v6/log"
+	gutils "github.com/Laisky/go-utils/v7"
+	gcrypto "github.com/Laisky/go-utils/v7/crypto"
+	glog "github.com/Laisky/go-utils/v7/log"
 )
 
 // Test_showPemFileX509CertInfo verifies that the certinfo command prints a self-signed PEM certificate read

@@ -7,7 +7,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/go-utils/v6/crypto"
+	"github.com/Laisky/go-utils/v7/crypto"
 )
 
 // TestWithSecretByteValidation verifies that New rejects an empty or nil HS256 secret and a secret shorter than 32

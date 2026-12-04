@@ -6,7 +6,7 @@ import (
 	"os"
 	"testing"
 
-	gutils "github.com/Laisky/go-utils/v6"
+	gutils "github.com/Laisky/go-utils/v7"
 )
 
 /*

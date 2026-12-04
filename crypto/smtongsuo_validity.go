@@ -11,7 +11,7 @@ import (
 	"github.com/Laisky/zap"
 	"github.com/emmansun/gmsm/smx509"
 
-	glog "github.com/Laisky/go-utils/v6/log"
+	glog "github.com/Laisky/go-utils/v7/log"
 )
 
 const (

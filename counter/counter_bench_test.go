@@ -3,7 +3,7 @@ package counter
 import (
 	"testing"
 
-	"github.com/Laisky/go-utils/v6/log"
+	"github.com/Laisky/go-utils/v7/log"
 )
 
 // BenchmarkCounter measures Counter throughput for Count, GetSpeed, and CountN with steps of 5 and

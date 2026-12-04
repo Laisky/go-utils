@@ -226,7 +226,7 @@ func TestNewLruCache(t *testing.T) {
 //
 // goos: linux
 // goarch: amd64
-// pkg: github.com/Laisky/go-utils/v6
+// pkg: github.com/Laisky/go-utils/v7
 // cpu: Intel(R) Xeon(R) Gold 5320 CPU @ 2.20GHz
 // Benchmark_TtlCache
 // Benchmark_TtlCache/set
@@ -271,7 +271,7 @@ func Benchmark_TtlCache(b *testing.B) {
 //
 // goos: linux
 // goarch: amd64
-// pkg: github.com/Laisky/go-utils/v6
+// pkg: github.com/Laisky/go-utils/v7
 // cpu: Intel(R) Xeon(R) Gold 5320 CPU @ 2.20GHz
 // Benchmark_ExpCache
 // Benchmark_ExpCache/set
@@ -315,7 +315,7 @@ func Benchmark_ExpCache(b *testing.B) {
 // Benchmark_Sieve measures the sieve cache returned by NewLruCache (capacity 100000, 100ms ttl) in three
 // sub-benchmarks: sequential Set, sequential Get, and parallel Set followed by Get on random keys.
 //
-// pkg: github.com/Laisky/go-utils/v6
+// pkg: github.com/Laisky/go-utils/v7
 // cpu: Intel(R) Xeon(R) Gold 5320 CPU @ 2.20GHz
 // Benchmark_Sieve
 // Benchmark_Sieve/set

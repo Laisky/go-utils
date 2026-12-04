@@ -2,9 +2,9 @@ name: Crypto tests
 
 on:
   push:
-    branches: [v6]
+    branches: [v7]
   pull_request:
-    branches: [v6]
+    branches: [v7]
     types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
@@ -24,7 +24,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
-          # Exercise Go-native PQC here. Test / test retains the Go 1.26 floor.
+          # Exercise native post-quantum PKI, TLS and encryption on patched Go.
           go-version: '1.27.4'
           cache: true
       - name: Check CSR source formatting

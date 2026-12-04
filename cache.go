@@ -8,7 +8,7 @@ import (
 
 	"github.com/Laisky/golang-fifo/sieve"
 
-	"github.com/Laisky/go-utils/v6/log"
+	"github.com/Laisky/go-utils/v7/log"
 )
 
 // NewLruCache new lru cache

@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/go-utils/v6/agents/files"
+	"github.com/Laisky/go-utils/v7/agents/files"
 )
 
 // summaryProbe records storage effects and can inject hostile listing results.

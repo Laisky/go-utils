@@ -8,7 +8,7 @@ import (
 	"github.com/Laisky/zap"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/go-utils/v6/log"
+	"github.com/Laisky/go-utils/v7/log"
 )
 
 type testEmbeddedSt struct{}
@@ -125,11 +125,11 @@ func TestIsPtr(t *testing.T) {
 func testFoo() {}
 
 // TestGetFuncName verifies that GetFuncName returns the fully qualified name
-// "github.com/Laisky/go-utils/v6.testFoo" for the testFoo function value.
+// "github.com/Laisky/go-utils/v7.testFoo" for the testFoo function value.
 func TestGetFuncName(t *testing.T) {
 	t.Parallel()
 
-	if name := GetFuncName(testFoo); name != "github.com/Laisky/go-utils/v6.testFoo" {
+	if name := GetFuncName(testFoo); name != "github.com/Laisky/go-utils/v7.testFoo" {
 		t.Fatalf("want `testFoo`, got `%v`", name)
 	}
 }

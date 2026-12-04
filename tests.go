@@ -11,7 +11,7 @@ import (
 
 	"github.com/Laisky/errors/v2"
 
-	glog "github.com/Laisky/go-utils/v6/log"
+	glog "github.com/Laisky/go-utils/v7/log"
 )
 
 // WaitTCPOpen wait tcp open

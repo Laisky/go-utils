@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	storageengine "github.com/Laisky/go-utils/v6/agents/memory/storage"
+	storageengine "github.com/Laisky/go-utils/v7/agents/memory/storage"
 )
 
 // TestAfterTurnIdempotent verifies duplicated turn writes do not duplicate records.

@@ -11,7 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	gcrypto "github.com/Laisky/go-utils/v6/crypto"
+	gcrypto "github.com/Laisky/go-utils/v7/crypto"
 )
 
 // Test_tlsInfoCMD verifies that tlsInfoCMD.RunE prints certificate information for a 4096-bit self-signed

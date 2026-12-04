@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Laisky/go-utils/v6/internal/netdiag"
+	"github.com/Laisky/go-utils/v7/internal/netdiag"
 
 	"github.com/Laisky/errors/v2"
 	"github.com/Laisky/zap"

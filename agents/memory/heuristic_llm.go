@@ -15,7 +15,7 @@ import (
 
 	"github.com/Laisky/errors/v2"
 
-	"github.com/Laisky/go-utils/v6/agents/internal/securehttp"
+	"github.com/Laisky/go-utils/v7/agents/internal/securehttp"
 )
 
 // JSON Schema type names used by the heuristic function-tool specification.

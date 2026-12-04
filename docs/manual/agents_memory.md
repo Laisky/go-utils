@@ -133,16 +133,16 @@ var mgmt memory.Management = engine
 If used from another module:
 
 ```bash
-go get github.com/Laisky/go-utils/v6
+go get github.com/Laisky/go-utils/v7
 ```
 
 Imports:
 
 ```go
 import (
-    "github.com/Laisky/go-utils/v6/agents/memory"
-    "github.com/Laisky/go-utils/v6/agents/memory/storage/local"
-    mcpstorage "github.com/Laisky/go-utils/v6/agents/memory/storage/mcp"
+    "github.com/Laisky/go-utils/v7/agents/memory"
+    "github.com/Laisky/go-utils/v7/agents/memory/storage/local"
+    mcpstorage "github.com/Laisky/go-utils/v7/agents/memory/storage/mcp"
 )
 ```
 

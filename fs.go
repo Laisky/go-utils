@@ -17,8 +17,8 @@ import (
 	"github.com/Laisky/zap"
 	"github.com/fsnotify/fsnotify"
 
-	"github.com/Laisky/go-utils/v6/internal/fileguard"
-	"github.com/Laisky/go-utils/v6/log"
+	"github.com/Laisky/go-utils/v7/internal/fileguard"
+	"github.com/Laisky/go-utils/v7/log"
 )
 
 // JoinFilepath joins local child paths beneath the explicitly supplied first base.

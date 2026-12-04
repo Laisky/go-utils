@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	storageengine "github.com/Laisky/go-utils/v6/agents/memory/storage"
+	storageengine "github.com/Laisky/go-utils/v7/agents/memory/storage"
 )
 
 // ResponseItem is a Responses API style item.

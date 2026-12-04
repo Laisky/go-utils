@@ -3,7 +3,7 @@ package utils
 import (
 	"github.com/Laisky/zap"
 
-	"github.com/Laisky/go-utils/v6/log"
+	"github.com/Laisky/go-utils/v7/log"
 )
 
 // Cut removes a node or wildcard descendants and revokes overlapping grants.

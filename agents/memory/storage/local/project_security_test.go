@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	memorystorage "github.com/Laisky/go-utils/v6/agents/memory/storage"
+	memorystorage "github.com/Laisky/go-utils/v7/agents/memory/storage"
 )
 
 // TestSecurity51DotProjectCannotReachSibling exercises every public storage operation against a disposable sibling project.

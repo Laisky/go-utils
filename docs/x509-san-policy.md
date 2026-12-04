@@ -16,7 +16,7 @@ existing generic builders keep their previous behavior.
 ## Issue and verify a service identity
 
 Save this complete program as `main.go` in a directory below the repository root
-and run `GOTOOLCHAIN=local go run .` with Go 1.26 or newer.
+and run `GOTOOLCHAIN=local go run .` with Go 1.27 or newer.
 
 The enrollment record in this example permits an empty Subject and exactly
 `urn:example:payments`. It is a trusted constant, not data taken from the CSR.
@@ -37,7 +37,7 @@ import (
 	"time"
 
 	"github.com/Laisky/errors/v2"
-	gcrypto "github.com/Laisky/go-utils/v6/crypto"
+	gcrypto "github.com/Laisky/go-utils/v7/crypto"
 )
 
 // must returns a successful result or stops this example on an unexpected error.

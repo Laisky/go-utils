@@ -8,7 +8,7 @@ import (
 	"github.com/Laisky/errors/v2"
 	"github.com/Laisky/zap"
 
-	glog "github.com/Laisky/go-utils/v6/log"
+	glog "github.com/Laisky/go-utils/v7/log"
 )
 
 // NewPrikey generates a new SM2 private key with `tongsuo ecparam -genkey`.

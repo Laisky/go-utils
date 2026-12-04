@@ -117,7 +117,7 @@ linters:
         - github.com/Laisky/errors/v2.New(
         - github.com/Laisky/errors/v2.Join(
       ignore-package-globs:
-        - github.com/Laisky/go-utils/v6*
+        - github.com/Laisky/go-utils/v7*
 
   exclusions:
     generated: strict

@@ -21,11 +21,9 @@ func NewPQCTLSConfig(base *tls.Config, groups ...tls.CurveID) (*tls.Config, erro
 	}
 	for _, group := range groups {
 		switch group {
-		case tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024:
+		case tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024, tls.MLKEM1024:
 		default:
-			if !isPurePQCTLSGroup(group) {
-				return nil, errors.Errorf("unsupported post-quantum TLS key-exchange group: %v", group)
-			}
+			return nil, errors.Errorf("unsupported post-quantum TLS key-exchange group: %v", group)
 		}
 	}
 

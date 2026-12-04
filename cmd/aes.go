@@ -19,9 +19,9 @@ import (
 	"github.com/Laisky/zap"
 	"github.com/spf13/cobra"
 
-	gutils "github.com/Laisky/go-utils/v6"
-	gcrypto "github.com/Laisky/go-utils/v6/crypto"
-	"github.com/Laisky/go-utils/v6/log"
+	gutils "github.com/Laisky/go-utils/v7"
+	gcrypto "github.com/Laisky/go-utils/v7/crypto"
+	"github.com/Laisky/go-utils/v7/log"
 )
 
 // aesEncryptedSuffix is appended to encrypted outputs by default.
@@ -43,7 +43,7 @@ var EncryptCMD = &cobra.Command{
 		Usage
 
 			import (
-				gcmd "github.com/Laisky/go-utils/v6/cmd"
+				gcmd "github.com/Laisky/go-utils/v7/cmd"
 			)
 
 			func init() {

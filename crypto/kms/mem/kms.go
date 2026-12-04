@@ -8,9 +8,9 @@ import (
 	"github.com/Laisky/errors/v2"
 	"github.com/Laisky/zap"
 
-	gcrypto "github.com/Laisky/go-utils/v6/crypto"
-	gkms "github.com/Laisky/go-utils/v6/crypto/kms"
-	glog "github.com/Laisky/go-utils/v6/log"
+	gcrypto "github.com/Laisky/go-utils/v7/crypto"
+	gkms "github.com/Laisky/go-utils/v7/crypto/kms"
+	glog "github.com/Laisky/go-utils/v7/log"
 )
 
 var (

@@ -11,7 +11,7 @@ import (
 
 	"github.com/Laisky/errors/v2"
 
-	memorystorage "github.com/Laisky/go-utils/v6/agents/memory/storage"
+	memorystorage "github.com/Laisky/go-utils/v7/agents/memory/storage"
 )
 
 var projectRegex = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)

@@ -11,7 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	memorystorage "github.com/Laisky/go-utils/v6/agents/memory/storage"
+	memorystorage "github.com/Laisky/go-utils/v7/agents/memory/storage"
 )
 
 // TestEngineListAndSearchSkipSymlink verifies that traversal and search ignore symlink entries.

@@ -9,8 +9,8 @@ import (
 
 	"github.com/Laisky/errors/v2"
 
-	"github.com/Laisky/go-utils/v6/log"
-	"github.com/Laisky/go-utils/v6/mocks"
+	"github.com/Laisky/go-utils/v7/log"
+	"github.com/Laisky/go-utils/v7/mocks"
 )
 
 // ExampleMail demonstrates creating a Mail client for an SMTP host and port with NewMail and

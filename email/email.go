@@ -44,7 +44,7 @@ import (
 	zap "github.com/Laisky/zap"
 	gomail "gopkg.in/gomail.v2"
 
-	"github.com/Laisky/go-utils/v6/log"
+	"github.com/Laisky/go-utils/v7/log"
 )
 
 const (

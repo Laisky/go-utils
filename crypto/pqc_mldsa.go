@@ -1,11 +1,8 @@
-//go:build go1.27
-
 package crypto
 
 import (
 	"crypto"
 	"crypto/mldsa"
-	"crypto/tls"
 
 	"github.com/Laisky/errors/v2"
 )
@@ -22,11 +19,6 @@ func asMLDSASigner(key crypto.PrivateKey) crypto.Signer {
 func isMLDSAPublicKey(key crypto.PublicKey) bool {
 	pub, ok := key.(*mldsa.PublicKey)
 	return ok && pub != nil
-}
-
-// isPurePQCTLSGroup reports whether group is a supported pure-PQ TLS group.
-func isPurePQCTLSGroup(group tls.CurveID) bool {
-	return group == tls.MLKEM1024
 }
 
 // NewMLDSAPrikeyAndCert generates an ML-DSA private key and returns it as

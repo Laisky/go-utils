@@ -14,7 +14,7 @@ import (
 	"github.com/Laisky/errors/v2"
 	"github.com/cespare/xxhash"
 
-	"github.com/Laisky/go-utils/v6/log"
+	"github.com/Laisky/go-utils/v7/log"
 )
 
 // HashSHA128String calculates the SHA-1 digest of val and returns it as a lowercase hex string.

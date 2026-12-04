@@ -6,7 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/Laisky/go-utils/v6/common"
+	"github.com/Laisky/go-utils/v7/common"
 )
 
 // newItem is a test helper that builds a PriorityItem with value val and label name.

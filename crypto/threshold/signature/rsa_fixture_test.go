@@ -16,7 +16,7 @@ import (
 	"github.com/niclabs/tcrsa"
 	"github.com/stretchr/testify/require"
 
-	gcrypto "github.com/Laisky/go-utils/v6/crypto"
+	gcrypto "github.com/Laisky/go-utils/v7/crypto"
 )
 
 // thresholdFixture returns fresh, real 3-of-5 shares over a public TEST-ONLY

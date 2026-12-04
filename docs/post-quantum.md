@@ -8,17 +8,20 @@ profile approved for your environment and a currently patched Go release.
 
 | Surface | Go toolchain | What to use |
 | --- | --- | --- |
-| TLS 1.3 key exchange | 1.26+ | `NewPQCTLSConfig` with any of the three [RFC 10024][tls-hybrid] hybrid groups. Go 1.27+ also supports pure `tls.MLKEM1024`. |
+| TLS 1.3 key exchange | 1.27+ | `NewPQCTLSConfig` with any of the three [RFC 10024][tls-hybrid] hybrid groups. Also supports pure `tls.MLKEM1024`. |
 | Detached signatures | 1.27+ | Standard `crypto/mldsa`, with FIPS 204 parameter sets ML-DSA-44, -65, or -87 and optional application context. Sign the actual message, not an ad-hoc hash. |
 | PKI | 1.27+ | ML-DSA keys in the existing PKCS#8/PKIX PEM and DER helpers, certificate and CSR creation, authenticated CSR issuance, CRL creation and verification, and TLS authentication. Uses Go X.509 and [RFC 9881][mldsa-x509] encodings. |
 | Asymmetric encryption | 1.27+ | `SealByPQCHPKE` / `OpenByPQCHPKE` with an explicit Go `crypto/hpke` recipient key. Supported KEMs: ML-KEM-768, ML-KEM-1024, and their Go-supported P-256, X25519 and P-384 hybrid profiles. |
-| Raw key establishment | 1.26+ | Standard `crypto/mlkem` ML-KEM-768/-1024 ([FIPS 203][mlkem]); prefer TLS or HPKE over building a protocol around the raw shared secret. Go's public package does not implement ML-KEM-512. |
+| Raw key establishment | 1.27+ | Standard `crypto/mlkem` ML-KEM-768/-1024, and opt-in `crypto/pqc.MLKEM512` via CIRCL ([FIPS 203][mlkem]). Prefer TLS or HPKE when the protocol supports it. |
+| Stateless hash-based detached signatures | 1.27+ | Opt-in `crypto/pqc` SLH-DSA via CIRCL ([FIPS 205][slhdsa]), all 12 SHA2/SHAKE parameter sets, pure and HashSLH-DSA. Not a TLS or X.509 signature option here. |
 | Symmetric and password primitives | Unchanged | For policies requiring AES-256, give the existing AEAD helper a uniformly random 32-byte key; keep existing encrypted records and password hashes readable. This PR does not change their formats or defaults. |
 
-The Go 1.26 module floor is unchanged. It does not gain ML-DSA PKI or HPKE
-through compatibility shims. Go 1.27 support is native and opt-in. Classical
-RSA, ECDSA, Ed25519 and SM2 deployments continue to use their existing APIs.
-No new dependency or custom primitive is introduced.
+Go 1.27 is the v7 minimum; mixed module majors must update imports to
+`github.com/Laisky/go-utils/v7` together. Consumers on Go 1.26 should stay
+on v6. PQC is opt-in. Classical RSA, ECDSA, Ed25519 and SM2 deployments keep
+their existing APIs and formats. The library implements no cryptographic
+primitive itself: Go supplies the native profiles and the optional
+`crypto/pqc` package delegates the remaining FIPS profiles to CIRCL.
 
 ## TLS and certificates
 
@@ -74,6 +77,20 @@ private key. A failed authentication returns no plaintext and does not retry
 with another algorithm. HPKE base mode does not identify the sender:
 authenticate senders separately where required.
 
+## Additional FIPS parameter sets
+
+Use `crypto/pqc.MLKEM512()` only when a protocol requests ML-KEM-512.
+Its CIRCL `Encapsulate` return order is ciphertext, shared secret, error.
+A same-length invalid ciphertext produces an implicit-rejection secret,
+not a validity indicator. Use an authenticated protocol around the KEM.
+
+Use `crypto/pqc.GenerateSLHDSA(slhdsa.SHA2_128f)` (or any supported
+`slhdsa.ID`) for stateless hash-based signatures. Pass
+`slhdsa.NewMessage(data)` or a message produced by `slhdsa.PreHash`; never
+substitute an ad hoc hash. Retain the parameter set, whether the signature
+is pure or prehashed, and the applicable context as part of the protocol's
+authenticated metadata. Keep raw private key exports protected.
+
 ## Migration boundaries
 
 1. Inventory keys, certificates, signers, and ciphertext readers, including
@@ -88,8 +105,7 @@ authenticate senders separately where required.
    separate authorized operation, not as part of a library upgrade.
 
 No JOSE/JWT algorithm is registered, and no SSH, threshold-RSA, SM-family,
-KMS format, platform code-signing, or HSM migration is implied. Alternative
-signature families such as SLH-DSA, LMS and XMSS are outside this change.
+KMS format, platform code-signing, or HSM migration is implied. Stateful LMS/XMSS schemes are outside this change.
 
 [advisory]: https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/
 [tls-hybrid]: https://www.rfc-editor.org/rfc/rfc10024
@@ -97,4 +113,5 @@ signature families such as SLH-DSA, LMS and XMSS are outside this change.
 [hpke]: https://www.rfc-editor.org/rfc/rfc9180
 [hpke-pq]: https://datatracker.ietf.org/doc/html/draft-ietf-hpke-pq-05
 [mlkem]: https://doi.org/10.6028/NIST.FIPS.203
+[slhdsa]: https://doi.org/10.6028/NIST.FIPS.205
 [go]: https://go.dev/doc/go1.27

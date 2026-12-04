@@ -10,10 +10,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	gutils "github.com/Laisky/go-utils/v6"
-	gcounter "github.com/Laisky/go-utils/v6/counter"
-	gcrypto "github.com/Laisky/go-utils/v6/crypto"
-	gkms "github.com/Laisky/go-utils/v6/crypto/kms"
+	gutils "github.com/Laisky/go-utils/v7"
+	gcounter "github.com/Laisky/go-utils/v7/counter"
+	gcrypto "github.com/Laisky/go-utils/v7/crypto"
+	gkms "github.com/Laisky/go-utils/v7/crypto/kms"
 )
 
 // TestKMS_Decrypt verifies that data encrypted by KMS.Encrypt decrypts correctly while other

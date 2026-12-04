@@ -12,9 +12,9 @@ import (
 	"github.com/klauspost/compress/zstd"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Laisky/go-utils/v6/agents/files"
-	storageengine "github.com/Laisky/go-utils/v6/agents/memory/storage"
-	localstorage "github.com/Laisky/go-utils/v6/agents/memory/storage/local"
+	"github.com/Laisky/go-utils/v7/agents/files"
+	storageengine "github.com/Laisky/go-utils/v7/agents/memory/storage"
+	localstorage "github.com/Laisky/go-utils/v7/agents/memory/storage/local"
 )
 
 // TestArchivePortableJSONRoundTrip verifies the opt-in envelope survives real
