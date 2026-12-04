@@ -50,6 +50,13 @@ ML-DSA only after artifact consumers support the new algorithm. A runtime
 pinned to an older Go FIPS module may not provide ML-DSA; check the
 [Go 1.27 release notes][go] and your crypto-module policy.
 
+Go uses the seed-only PKCS#8 form for ML-DSA private keys. If an external
+tool outputs a combined seed and expanded key, convert it in a protected
+workspace before import, for example:
+`openssl pkey -in input.pem -provparam ml-dsa.output_formats=seed-only -out seed-only.pem`.
+Go does not import expanded-only keys; arrange a supported export or reissue
+with a new key if the original seed is unavailable.
+
 ## Public-key encryption
 
 Pass a trusted recipient public key from the selected HPKE KEM, for example
