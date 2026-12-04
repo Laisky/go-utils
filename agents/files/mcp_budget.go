@@ -9,7 +9,7 @@ import (
 )
 
 // ErrMCPBudgetExceeded reports exhausted aggregate request or response capacity.
-var ErrMCPBudgetExceeded = errors.New("MCP operation budget exceeded")
+var ErrMCPBudgetExceeded error = StorageBudgetError("MCP operation budget exceeded")
 
 type mcpBudgetKey struct{}
 

@@ -83,3 +83,11 @@ unchanged by this scheduling amendment.
 The log transport contract gate also verifies default and caller-selected redirect
 behavior, HTTP client configuration fidelity, request cancellation, and nil-client
 compatibility using local fixtures. It does not impose application transport policy.
+
+The memory transaction tests also cover local commit, recovery, locking and damaged
+journals; remote lease expiry, delayed requests and lost responses; versioned and
+older FileIO servers; frozen `v6` data; and independent maintenance stages. They
+need no external service, and run on platforms with file locks (Unix, except AIX
+and Solaris, and Windows). Cross-compiling or vetting another platform does not
+run them. Real process exits, permission
+failures and exhaustive remote faults remain in the full local suite.

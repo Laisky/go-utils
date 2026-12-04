@@ -9,8 +9,11 @@ import (
 	"time"
 
 	"github.com/Laisky/errors/v2"
+	"github.com/Laisky/zap"
 
+	"github.com/Laisky/go-utils/v7/agents/files"
 	storageengine "github.com/Laisky/go-utils/v7/agents/memory/storage"
+	"github.com/Laisky/go-utils/v7/log"
 )
 
 // appendJSONL marshals records into JSONL and appends them to path.
@@ -30,19 +33,33 @@ func (engine *StandardEngine) appendJSONL(ctx context.Context, project, filePath
 	return nil
 }
 
-// loadJSONL loads one JSONL file and returns non-empty lines while handling missing files.
-func (engine *StandardEngine) loadJSONL(ctx context.Context, project, filePath string) ([]string, error) {
+// readJSONL returns the exact content of one JSONL file and whether the file exists.
+func (engine *StandardEngine) readJSONL(
+	ctx context.Context, project, filePath string,
+) (body string, exists bool, err error) {
 	info, err := engine.storage.Stat(ctx, project, filePath)
 	if err != nil {
-		return nil, errors.Wrap(err, "stat file")
+		return "", false, errors.Wrap(err, "stat file")
 	}
 	if !info.Exists || info.Type != storageengine.FileTypeFile {
-		return nil, nil
+		return "", false, nil
 	}
 
-	body, err := engine.storage.Read(ctx, project, filePath, 0, -1)
+	body, err = engine.storage.Read(ctx, project, filePath, 0, -1)
 	if err != nil {
-		return nil, errors.Wrap(err, "read file")
+		return "", false, errors.Wrap(err, "read file")
+	}
+
+	return body, true, nil
+}
+
+// loadJSONL loads one JSONL file and returns non-empty lines while handling missing files.
+// Callers skip lines that they cannot decode, so never rewrite a file from decoded
+// records alone. Use readJSONL and filterJSONL for that.
+func (engine *StandardEngine) loadJSONL(ctx context.Context, project, filePath string) ([]string, error) {
+	body, exists, err := engine.readJSONL(ctx, project, filePath)
+	if err != nil || !exists {
+		return nil, err
 	}
 
 	return parseJSONLLines(body), nil
@@ -219,14 +236,27 @@ func (engine *StandardEngine) writeTieredFacts(
 	return nil
 }
 
+// listEntries lists a directory. Ordinary storage, such as a wrapper around an MCP
+// adapter, can report a missing directory as an error, which means it is empty.
+func (engine *StandardEngine) listEntries(
+	ctx context.Context, project, root string, depth, limit int,
+) ([]storageengine.FileInfo, error) {
+	entries, _, err := engine.storage.List(ctx, project, root, depth, limit)
+	var toolErr *files.ToolError
+	if !engine.inTransaction() && errors.As(err, &toolErr) && toolErr.Code == files.ErrorCodeNotFound {
+		return nil, nil
+	}
+	return entries, errors.Wrap(err, "list entries")
+}
+
 // listFiles lists files under root, filters by suffix, and returns sorted file infos.
 func (engine *StandardEngine) listFiles(
 	ctx context.Context,
 	project, root, suffix string,
 ) ([]storageengine.FileInfo, error) {
-	entries, _, err := engine.storage.List(ctx, project, root, 16, 4096)
+	entries, err := engine.listEntries(ctx, project, root, 16, 4096)
 	if err != nil {
-		return nil, errors.Wrap(err, "list entries")
+		return nil, err
 	}
 
 	filtered := make([]storageengine.FileInfo, 0, len(entries))
@@ -247,7 +277,22 @@ func (engine *StandardEngine) listFiles(
 	return filtered, nil
 }
 
-// loadMeta loads canonical metadata and falls back to legacy metadata file.
+// errDamagedDocument marks stored JSON that cannot be decoded, in contrast to a
+// failure to read it.
+var errDamagedDocument = errors.New("memory document is damaged")
+
+// decodeDocument decodes the first JSON value in body. Older versions use no
+// locks, so two of them that write at the same time can leave the end of a longer
+// document behind a complete one.
+func decodeDocument(body string, out any) error {
+	if err := json.NewDecoder(strings.NewReader(body)).Decode(out); err != nil {
+		return errors.Join(errors.WithStack(errDamagedDocument), err)
+	}
+	return nil
+}
+
+// loadMeta loads canonical metadata and falls back to legacy metadata file, also
+// if the canonical file is damaged.
 func (engine *StandardEngine) loadMeta(ctx context.Context, project, sessionID string) (MemoryMeta, error) {
 	statePath := metaStatePath(sessionID)
 	stateInfo, err := engine.storage.Stat(ctx, project, statePath)
@@ -256,14 +301,23 @@ func (engine *StandardEngine) loadMeta(ctx context.Context, project, sessionID s
 	}
 
 	meta, err := engine.loadMetaFile(ctx, project, statePath)
-	if err != nil {
+	if err != nil && !errors.Is(err, errDamagedDocument) {
 		return MemoryMeta{}, errors.Wrap(err, "load state meta")
 	}
-	if stateInfo.Exists && stateInfo.Type == storageengine.FileTypeFile {
+	// The result is also empty if the file is damaged. Older versions empty the file
+	// before they write it, and can stop in between.
+	empty := meta.UpdatedAt == "" && meta.LatestTurnID == "" && len(meta.ProcessedTurnIDs) == 0
+	if stateInfo.Exists && stateInfo.Type == storageengine.FileTypeFile && !empty {
 		return meta, nil
 	}
 
+	// A damaged file would make every later turn fail, so use the other copy, or
+	// start again. Only the list of processed turns is lost then.
 	legacy, err := engine.loadMetaFile(ctx, project, legacyMetaPath(sessionID))
+	if errors.Is(err, errDamagedDocument) {
+		log.Shared.Warn("memory session state is damaged and starts again", zap.Error(err))
+		return MemoryMeta{Version: 1}, nil
+	}
 	if err != nil {
 		return MemoryMeta{}, errors.Wrap(err, "load legacy meta")
 	}
@@ -293,7 +347,7 @@ func (engine *StandardEngine) loadMetaFile(ctx context.Context, project, filePat
 	}
 
 	compat := memoryMetaCompat{}
-	if err = json.Unmarshal([]byte(body), &compat); err != nil {
+	if err = decodeDocument(body, &compat); err != nil {
 		return MemoryMeta{}, errors.Wrap(err, "unmarshal meta")
 	}
 
@@ -362,9 +416,6 @@ func (engine *StandardEngine) ensureSessionScaffold(ctx context.Context, project
 
 	if err := engine.ensureWatermarks(ctx, project, sessionID); err != nil {
 		return errors.Wrap(err, "ensure watermarks")
-	}
-	if err := engine.ensureMetrics(ctx, project, sessionID); err != nil {
-		return errors.Wrap(err, "ensure metrics")
 	}
 
 	return nil

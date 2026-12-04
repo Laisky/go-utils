@@ -34,6 +34,22 @@ func (engine *Engine) List(
 		return nil, false, errors.Wrap(err, "context done")
 	}
 
+	if _, _, err := normalizePath(storagePath, true); err != nil {
+		return nil, false, errors.Wrap(err, "normalize path")
+	}
+	if err := engine.settleTree(ctx, project, storagePath, ""); err != nil {
+		return nil, false, err
+	}
+
+	return engine.listUnlocked(ctx, project, storagePath, depth, limit)
+}
+
+// listUnlocked lists entries without transaction coordination.
+func (engine *Engine) listUnlocked(
+	ctx context.Context,
+	project, storagePath string,
+	depth, limit int,
+) ([]memorystorage.FileInfo, bool, error) {
 	startRelPath, _, err := normalizePath(storagePath, true)
 	if err != nil {
 		return nil, false, errors.Wrap(err, "normalize path")

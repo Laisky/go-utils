@@ -54,6 +54,15 @@ func (transport *archiveJSONTransport) Do(req *http.Request) (*http.Response, er
 	case "initialize":
 	case "tools/call":
 		switch request.Params.Name {
+		case "file_snapshot_atomic":
+			body, err := json.Marshal(map[string]any{
+				"jsonrpc": "2.0", "id": request.ID,
+				"error": map[string]any{"code": -32602, "message": "tool 'file_snapshot_atomic' not found: tool not found"},
+			})
+			if err != nil {
+				return nil, errors.Wrap(err, "marshal unsupported tool response")
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body))}, nil
 		case "file_write":
 			if args.Encoding != "utf-8" {
 				return nil, errors.New("fixture only supports UTF-8")

@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/Laisky/errors/v2"
+	"github.com/Laisky/zap"
 
 	storageengine "github.com/Laisky/go-utils/v7/agents/memory/storage"
+	"github.com/Laisky/go-utils/v7/log"
 )
 
 // newStandardEngine validates config and creates a standard engine instance.
@@ -87,7 +89,7 @@ func newStandardEngine(storage storageengine.Engine, conf Config) (*StandardEngi
 		conf.HeuristicClient = llmClient
 	}
 
-	return &StandardEngine{storage: storage, heuristic: heuristic, conf: conf}, nil
+	return &StandardEngine{storage: withTransactions(storage), heuristic: heuristic, conf: conf}, nil
 }
 
 // BeforeTurn loads context and recalls memory facts to build model input items.
@@ -96,6 +98,14 @@ func (engine *StandardEngine) BeforeTurn(ctx context.Context, in BeforeTurnInput
 		return BeforeTurnOutput{}, errors.Wrap(err, "validate before-turn input")
 	}
 
+	return atomicRead(ctx, engine, in.Project, in.SessionID,
+		func(bound *StandardEngine) (BeforeTurnOutput, error) {
+			return bound.beforeTurn(ctx, in)
+		})
+}
+
+// beforeTurn prepares validated input within the caller's transaction, if any.
+func (engine *StandardEngine) beforeTurn(ctx context.Context, in BeforeTurnInput) (BeforeTurnOutput, error) {
 	conversation, convErr := normalizeBeforeTurnConversation(in)
 	if convErr != nil {
 		return BeforeTurnOutput{}, errors.Wrap(convErr, "normalize before-turn conversation")
@@ -106,13 +116,14 @@ func (engine *StandardEngine) BeforeTurn(ctx context.Context, in BeforeTurnInput
 		return BeforeTurnOutput{}, errors.Wrap(contextErr, "load context events")
 	}
 
-	query := strings.TrimSpace(extractInputText(conversation.CurrentItems))
+	query := memoryRecallQuery(conversation.CurrentItems)
+	rankingQuery := memoryRankingQuery(conversation.CurrentItems, query)
 
-	facts, factsErr := engine.loadRecallFacts(ctx, in.Project, in.SessionID, query)
+	facts, factsErr := engine.loadRecallFacts(ctx, in.Project, in.SessionID, rankingQuery)
 	if factsErr != nil {
 		return BeforeTurnOutput{}, errors.Wrap(factsErr, "load recall facts")
 	}
-	insights, insightsErr := engine.loadRecallInsights(ctx, in.Project, in.SessionID, query)
+	insights, insightsErr := engine.loadRecallInsights(ctx, in.Project, in.SessionID, rankingQuery)
 	if insightsErr != nil {
 		return BeforeTurnOutput{}, errors.Wrap(insightsErr, "load recall insights")
 	}
@@ -126,7 +137,9 @@ func (engine *StandardEngine) BeforeTurn(ctx context.Context, in BeforeTurnInput
 			sessionBasePath(in.SessionID),
 			engine.conf.SearchLimit,
 		)
-		if searchErr == nil {
+		if searchErr != nil {
+			log.Shared.Debug("memory recall continues without search results", zap.Error(searchErr))
+		} else {
 			chunks = foundChunks
 		}
 	}
@@ -150,13 +163,15 @@ func (engine *StandardEngine) BeforeTurn(ctx context.Context, in BeforeTurnInput
 	tokenCount := estimateTokens(items)
 	if in.MaxInputTok > 0 {
 		if float64(tokenCount) >= float64(in.MaxInputTok)*engine.conf.CompactThreshold {
-			if refreshedContext, ok := engine.compactBeforeTurnContext(
+			if refreshedContext, ok, compactErr := engine.compactBeforeTurnContext(
 				ctx,
 				in.Project,
 				in.SessionID,
 				contextEvents,
 				in.MaxInputTok,
-			); ok {
+			); compactErr != nil {
+				return BeforeTurnOutput{}, errors.Wrap(compactErr, "compact transactional context")
+			} else if ok {
 				contextEvents = refreshedContext
 				recentItems = engine.pickRecentContextItems(
 					contextEvents,
@@ -175,13 +190,11 @@ func (engine *StandardEngine) BeforeTurn(ctx context.Context, in BeforeTurnInput
 		}
 	}
 
-	if metricsErr := engine.mutateMetrics(ctx, in.Project, in.SessionID, func(metrics *MemoryMetrics) {
+	engine.recordMetrics(ctx, in.Project, in.SessionID, func(metrics *MemoryMetrics) {
 		metrics.RecallCount += len(factIDs)
 		metrics.InsightRecallCount += len(insightIDs)
 		metrics.PromptDuplicateDropCount += droppedRecent
-	}); metricsErr != nil {
-		// Metrics must not break the hot path.
-	}
+	})
 
 	return BeforeTurnOutput{
 		InputItems:        items,
@@ -197,7 +210,7 @@ func (engine *StandardEngine) compactBeforeTurnContext(
 	project, sessionID string,
 	contextEvents []LogEvent,
 	maxInputTok int,
-) ([]LogEvent, bool) {
+) ([]LogEvent, bool, error) {
 	if err := engine.compactRuntimeContext(
 		ctx,
 		project,
@@ -205,18 +218,25 @@ func (engine *StandardEngine) compactBeforeTurnContext(
 		contextEvents,
 		maxInputTok,
 	); err != nil {
-		return nil, false
+		if engine.inTransaction() {
+			return nil, false, errors.Wrap(err, "prepare compacted context")
+		}
+		return nil, false, nil
 	}
 
 	refreshedContext, err := engine.loadContextEventsWithFallback(ctx, project, sessionID)
 	if err != nil {
-		return nil, false
+		if engine.inTransaction() {
+			return nil, false, errors.Wrap(err, "prepare compacted context")
+		}
+		return nil, false, nil
 	}
 
-	return refreshedContext, true
+	return refreshedContext, true, nil
 }
 
 // compactRuntimeContext compacts runtime context and writes compact events when context grows too large.
+// Lines of the runtime context that cannot be decoded are not part of events, and are kept.
 func (engine *StandardEngine) compactRuntimeContext(
 	ctx context.Context,
 	project, sessionID string,
@@ -248,20 +268,26 @@ func (engine *StandardEngine) compactRuntimeContext(
 		Summary: summary,
 	}
 
-	newEvents := make([]LogEvent, 0, len(recent)+1)
-	newEvents = append(newEvents, compactEvent)
-	newEvents = append(newEvents, recent...)
+	newEvents := append([]LogEvent{compactEvent}, recent...)
 
 	body, err := marshalJSONL(newEvents)
 	if err != nil {
 		return errors.Wrap(err, "marshal compacted context")
 	}
+	stored, _, err := engine.readJSONL(ctx, project, runtimeContextPath(sessionID))
+	if err != nil {
+		return errors.Wrap(err, "read runtime context before compaction")
+	}
+	undecodable, _ := filterJSONL(stored, func(line string) bool {
+		var event LogEvent
+		return json.Unmarshal([]byte(line), &event) != nil
+	})
 
 	if err = engine.storage.Write(
 		ctx,
 		project,
 		runtimeContextPath(sessionID),
-		body,
+		undecodable+body,
 		storageengine.WriteModeTruncate,
 		0,
 	); err != nil {
@@ -291,10 +317,15 @@ func (engine *StandardEngine) compactRuntimeContext(
 	}
 
 	meta, loadErr := engine.loadMeta(ctx, project, sessionID)
+	if loadErr != nil && engine.inTransaction() {
+		return errors.Wrap(loadErr, "load transactional compaction metadata")
+	}
 	if loadErr == nil {
 		meta.LastCompactAt = nowRFC3339
 		meta.UpdatedAt = nowRFC3339
-		_ = engine.writeMeta(ctx, project, sessionID, meta)
+		if err := engine.writeMeta(ctx, project, sessionID, meta); err != nil && engine.inTransaction() {
+			return errors.Wrap(err, "write transactional compaction metadata")
+		}
 	}
 
 	return nil
