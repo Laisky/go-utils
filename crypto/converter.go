@@ -103,7 +103,9 @@ func Prikey2Der(key crypto.PrivateKey) ([]byte, error) {
 		*ecdsa.PrivateKey,
 		ed25519.PrivateKey:
 	default:
-		return nil, errors.Errorf("only support rsa/ecdsa/ed25519 private key")
+		if asMLDSASigner(key) == nil {
+			return nil, errors.Errorf("unsupported PKCS#8 private key type %T", key)
+		}
 	}
 
 	der, err := x509.MarshalPKCS8PrivateKey(key)
@@ -136,7 +138,9 @@ func Pubkey2Der(key crypto.PublicKey) ([]byte, error) {
 		*ecdsa.PublicKey,
 		ed25519.PublicKey:
 	default:
-		return nil, errors.Errorf("only support rsa/ecdsa/ed25519 public key")
+		if !isMLDSAPublicKey(key) {
+			return nil, errors.Errorf("unsupported PKIX public key type %T", key)
+		}
 	}
 
 	der, err := x509.MarshalPKIXPublicKey(key)

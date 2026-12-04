@@ -94,7 +94,7 @@ The entries below are **packages within one Go module**, not independently versi
 | `common` | Shared numeric/sortable constraints, ordering, numeric and formatting helpers. | [Typed constraints](docs/modules.md#common) |
 | `counter` | Atomic counters, speed sampling, rotating counters, and range allocation to child counters. | [Counting example](docs/modules.md#counter) |
 | `compress` | Gzip/parallel-gzip compression and ZIP creation/extraction with configurable limits. | [Compression and extraction budgets](docs/modules.md#compress) |
-| `crypto` | AES-GCM, RSA/ECDSA/Ed25519, password hashing, derivation, OTP, X.509, and SM-family/Tongsuo utilities. | [Authenticated-encryption example](docs/modules.md#crypto) |
+| `crypto` | AES-GCM, RSA/ECDSA/Ed25519, post-quantum cryptography, password hashing, OTP, X.509, and SM-family/Tongsuo utilities. | [Crypto examples](docs/modules.md#crypto), [PQC migration](docs/post-quantum.md) |
 | `crypto/kms`, `crypto/kms/mem` | A key-management interface and an in-process multi-key implementation. | [Key lifecycle and encryption](docs/modules.md#kms) |
 | `crypto/threshold/shamir` | Split a secret into shares and reconstruct it from a sufficient subset. | [Share creation and recovery](docs/modules.md#shamir-secret-sharing) |
 | `crypto/threshold/signature` | Generate threshold RSA key shares, combine signatures, and verify them. | [Threshold-signature workflow](docs/modules.md#threshold-signatures) |
