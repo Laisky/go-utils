@@ -95,14 +95,14 @@ type sm4WarningFixture struct {
 
 // newSM4WarningFixture uses independent legacy ciphertext and HMAC fixtures
 // produced by the Tongsuo CLI, without invoking a binary during tests.
-func newSM4WarningFixture(t *testing.T) sm4WarningFixture {
+func newSM4WarningFixture(t *testing.T) *sm4WarningFixture {
 	t.Helper()
 	decode := func(value string) []byte {
 		result, err := hex.DecodeString(value)
 		require.NoError(t, err)
 		return result
 	}
-	fixture := sm4WarningFixture{
+	fixture := &sm4WarningFixture{
 		key:           decode("0123456789abcdeffedcba9876543210"),
 		iv:            decode("000102030405060708090a0b0c0d0e0f"),
 		msg:           []byte("legacy SM4 fixture"),
