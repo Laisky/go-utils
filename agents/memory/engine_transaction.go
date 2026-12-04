@@ -15,6 +15,7 @@ import (
 	"github.com/Laisky/go-utils/v6/agents/memory/internal/remote"
 	"github.com/Laisky/go-utils/v6/agents/memory/internal/txn"
 	storageengine "github.com/Laisky/go-utils/v6/agents/memory/storage"
+	"github.com/Laisky/go-utils/v6/agents/memory/storage/atomicfiles"
 	"github.com/Laisky/go-utils/v6/log"
 )
 
@@ -35,8 +36,18 @@ func withTransactions(backend storageengine.Engine) storageengine.Engine {
 		return backend
 	}
 	versioned, ok := backend.(files.VersionedStorage)
+	var legacy storageengine.TransactionalEngine
 	if ok && isOwner(versioned.VersionOwner(), backend) {
-		return remote.New(versioned, remote.Options{})
+		legacy = remote.New(versioned, remote.Options{})
+	}
+	if atomic, ok := backend.(files.AtomicStorage); ok && isOwner(atomic.AtomicOwner(), backend) {
+		if legacy != nil {
+			backend = legacy // preserve legacy missing-file normalization.
+		}
+		return atomicfiles.New(atomic, backend, legacy)
+	}
+	if legacy != nil {
+		return legacy
 	}
 	if _, ok := backend.(*txn.View); ok { // Already inside a transaction.
 		return backend

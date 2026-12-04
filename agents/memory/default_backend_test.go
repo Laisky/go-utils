@@ -20,6 +20,7 @@ import (
 	"github.com/Laisky/go-utils/v6/agents/memory/internal/fault"
 	"github.com/Laisky/go-utils/v6/agents/memory/internal/remote"
 	storageengine "github.com/Laisky/go-utils/v6/agents/memory/storage"
+	"github.com/Laisky/go-utils/v6/agents/memory/storage/atomicfiles"
 	"github.com/Laisky/go-utils/v6/agents/memory/storage/mcp"
 )
 
@@ -77,7 +78,7 @@ func newFastMCP(t *testing.T, server files.ToolCaller) *StandardEngine {
 	require.NoError(t, err)
 	engine, err := NewEngine(store, recoveryConfig())
 	require.NoError(t, err)
-	require.IsType(t, &remote.Engine{}, engine.storage, "ordinary MCP storage must get transactions")
+	require.IsType(t, &atomicfiles.Engine{}, engine.storage, "ordinary MCP storage must get transactions")
 	engine.storage = remote.New(store, remote.Options{Lease: 200 * time.Millisecond, Grace: 10 * time.Millisecond})
 	return engine
 }
@@ -324,7 +325,7 @@ func TestNewEngineTransactionSelection(t *testing.T) {
 	require.True(t, ok)
 	engine, err = NewEngine(storageengine.FromFilesStorage(typed), recoveryConfig())
 	require.NoError(t, err)
-	require.IsType(t, &remote.Engine{}, engine.storage)
+	require.IsType(t, &atomicfiles.Engine{}, engine.storage)
 
 	for _, started := range []bool{false, true} {
 		t.Run(fmt.Sprintf("started_%t", started), func(t *testing.T) {

@@ -179,6 +179,8 @@ func (s *Server) execute(tool string, in arguments) (any, error) {
 		return s.list(in)
 	case toolDelete:
 		return s.remove(in)
+	case "file_snapshot_atomic":
+		return nil, &files.ToolError{Code: "TOOL_NOT_FOUND", Message: "this fixture implements legacy FileIO"}
 	case "file_search":
 		return s.search(in), nil
 	default:
