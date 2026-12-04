@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/Laisky/errors/v2"
+
+	"github.com/Laisky/go-utils/v7/internal/cryptowarn"
 )
 
 // EncryptBySm4CbcBaisc encrypts plaintext under the caller's raw SM4 key and IV
@@ -25,7 +27,9 @@ func (t *Tongsuo) EncryptBySm4CbcBaisc(ctx context.Context, key, plaintext, iv [
 	if err != nil {
 		return nil, nil, errors.Wrap(err, "encrypt")
 	}
-	return ct, sm4HMAC(key, ct), nil
+	tag := sm4HMAC(key, ct)
+	cryptowarn.Warn(cryptowarn.SM4CBCUnboundIV, cryptowarn.Encryption, 0)
+	return ct, tag, nil
 }
 
 // DecryptBySm4CbcBaisc preserves the original raw-key, ciphertext-only MAC
@@ -49,6 +53,7 @@ func (t *Tongsuo) DecryptBySm4CbcBaisc(ctx context.Context, key, ciphertext, iv,
 	if err != nil {
 		return nil, errors.Wrap(err, "decrypt")
 	}
+	cryptowarn.Warn(cryptowarn.SM4CBC, cryptowarn.Decryption, 0)
 	return plain, nil
 }
 

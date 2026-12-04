@@ -8,6 +8,8 @@ func recommendation(algorithm Algorithm, operation Operation, reason string) str
 		return "Use SHA-256 or SHA-512 for new security-sensitive digests; preserve legacy reads."
 	case SM4CBC:
 		return "Use EncryptBySm4CbcEnvelope for new data; authenticate historical ciphertext separately."
+	case SM4CBCUnboundIV:
+		return "Use EncryptBySm4CbcEnvelope for new data; explicitly migrate historical data with independently authenticated IVs."
 	case AESCTR:
 		return "Use AEADEncrypt or AEADStreamEncrypt; authenticate historical ciphertext separately."
 	case LegacyRSAPKCS1, LegacyRSAOAEP:

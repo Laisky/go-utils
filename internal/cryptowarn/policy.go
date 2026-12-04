@@ -34,6 +34,7 @@ const (
 	SM4CBC
 	MD5
 	SHA1
+	SM4CBCUnboundIV
 	endAlgorithm
 )
 
@@ -70,7 +71,7 @@ var algorithmNames = [...]string{
 	DH: "dh", Ed25519: "ed25519", Schnorr: "schnorr", SM2: "sm2",
 	LegacyRSAOAEP: "rsa_oaep_legacy_chunks", LegacyRSAPKCS1: "rsa_pkcs1v15_encryption",
 	AESCTR: "aes_ctr_unauthenticated", SM4CBC: "sm4_cbc_unauthenticated",
-	MD5: "md5", SHA1: "sha1",
+	MD5: "md5", SHA1: "sha1", SM4CBCUnboundIV: "sm4_cbc_iv_unbound_mac",
 }
 
 var operationNames = [...]string{
@@ -107,7 +108,7 @@ func emit(algorithm Algorithm, operation Operation, bits int, weakDigest bool) {
 		if weakDigest || (bits > 0 && bits < 224) {
 			reason, bucket = insecure, 1
 		}
-	case LegacyRSAOAEP, LegacyRSAPKCS1, AESCTR, SM4CBC, MD5, SHA1:
+	case LegacyRSAOAEP, LegacyRSAPKCS1, AESCTR, SM4CBC, SM4CBCUnboundIV, MD5, SHA1:
 		reason, bucket = insecure, 1
 	case ECDH, DH, Ed25519, Schnorr, SM2:
 		// These classical families are not inherently insecure today.
