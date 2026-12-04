@@ -47,7 +47,9 @@ func (storage *MCPStorage) SnapshotAtomic(ctx context.Context, project, root str
 
 // CommitAtomic sends a batch, retrying the identical request ID and payload
 // after lost acknowledgements. A new batch is never substituted for this one.
-func (storage *MCPStorage) CommitAtomic(ctx context.Context, project, root, revision, requestID string, operations []AtomicMutation) error {
+func (storage *MCPStorage) CommitAtomic(
+	ctx context.Context, project, root, revision, requestID string, operations []AtomicMutation,
+) error {
 	if err := validateFilePath(project, root); err != nil {
 		return err
 	}
@@ -57,7 +59,9 @@ func (storage *MCPStorage) CommitAtomic(ctx context.Context, project, root, revi
 	if operations == nil {
 		operations = []AtomicMutation{}
 	}
-	args := map[string]any{"project": project, "root": root, "revision": revision, "request_id": requestID, "operations": operations}
+	args := map[string]any{
+		"project": project, "root": root, "revision": revision, "request_id": requestID, "operations": operations,
+	}
 	var uncertain error
 	for attempt := 0; ; attempt++ {
 		if err := ctx.Err(); err != nil {
@@ -79,9 +83,11 @@ func (storage *MCPStorage) CommitAtomic(ctx context.Context, project, root, revi
 			switch toolErr.Code {
 			case ErrorCodeInvalidArgument, ErrorCodeInvalidPath, ErrorCodeInvalidOffset, ErrorCodeNotFound,
 				ErrorCodeIsDirectory, ErrorCodeNotDirectory, ErrorCodeNotEmpty, ErrorCodePermissionDenied,
-				ErrorCodePayloadTooLarge, ErrorCodeQuotaExceeded, ErrorCodePreconditionRequired, ErrorCodeVersionConflict,
-				ErrorCodeResourceBusy:
+				ErrorCodePayloadTooLarge, ErrorCodeQuotaExceeded, ErrorCodePreconditionRequired,
+				ErrorCodeVersionConflict, ErrorCodeResourceBusy:
 				definite = true
+			case ErrorCodeSearchBackendError:
+				// A generic internal server error does not establish a rollback.
 			}
 		}
 		if !definite {

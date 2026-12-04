@@ -84,7 +84,8 @@ func (e *Engine) Transaction(ctx context.Context, project, session string, fn fu
 	if err != nil {
 		return err
 	}
-	return errors.Wrap(e.store.CommitAtomic(ctx, project, root, metadata.Revision, id, ops), "commit FileIO transaction")
+	err = e.store.CommitAtomic(ctx, project, root, metadata.Revision, id, ops)
+	return errors.Wrap(err, "commit FileIO transaction")
 }
 
 type plainView struct{ storage.Engine }
@@ -134,7 +135,7 @@ func (s *snapshot) Read(ctx context.Context, project, name string, offset, lengt
 	if !ok {
 		return "", nil
 	}
-	content, version, err := s.AtomicStorage.ReadVersion(ctx, project, name, offset, length)
+	content, version, err := s.ReadVersion(ctx, project, name, offset, length)
 	if err != nil {
 		return "", errors.Wrap(err, "read physical FileIO snapshot file")
 	}
@@ -153,7 +154,9 @@ func (s *snapshot) Stat(ctx context.Context, project, name string) (files.FileIn
 
 func (s *snapshot) stat(name string) files.FileInfo {
 	if f, ok := s.entries[name]; ok {
-		return files.FileInfo{Path: name, Exists: true, Type: files.FileTypeFile, SizeBytes: f.SizeBytes, UpdatedAt: f.UpdatedAt}
+		return files.FileInfo{
+			Path: name, Exists: true, Type: files.FileTypeFile, SizeBytes: f.SizeBytes, UpdatedAt: f.UpdatedAt,
+		}
 	}
 	if _, ok := s.dirs[name]; ok {
 		return files.FileInfo{Path: name, Exists: true, Type: files.FileTypeDirectory}
