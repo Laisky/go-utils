@@ -2,6 +2,7 @@ package local
 
 import (
 	"context"
+	"crypto/rand"
 	"io"
 	"io/fs"
 	"os"
@@ -98,18 +99,30 @@ func (p *preparation) check(change *txn.Change) error {
 	if _, ok := p.probed[directory]; ok {
 		return nil
 	}
-	// The name is fixed, so a probe left by a crash is replaced and removed. The
-	// session lock prevents concurrent use.
-	probe := path.Join(directory, ".memory-txn-probe")
-	file, err := p.root.OpenFile(probe, os.O_CREATE|os.O_WRONLY, p.engine.filePerm)
-	if err != nil {
-		return errors.Wrap(err, "check directory write access")
-	}
-	if err = errors.Join(file.Close(), p.root.Remove(probe)); err != nil {
-		return errors.Wrap(err, "remove directory write probe")
+	if err := p.probeDirectory(directory); err != nil {
+		return err
 	}
 	p.probed[directory] = struct{}{}
 	return nil
+}
+
+// probeDirectory verifies that entries can be created and removed without
+// touching any pre-existing entry. Even the old fixed probe name may belong
+// to the user, so there is no cleanup by name or prefix.
+func (p *preparation) probeDirectory(directory string) error {
+	const attempts = 10
+	for range attempts {
+		probe := path.Join(directory, ".memory-txn-probe-"+rand.Text())
+		file, err := p.root.OpenFile(probe, os.O_CREATE|os.O_EXCL|os.O_WRONLY, p.engine.filePerm)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return errors.Wrap(err, "check directory write access")
+		}
+		return errors.Wrap(errors.Join(file.Close(), p.root.Remove(probe)), "remove directory write probe")
+	}
+	return errors.Wrap(fs.ErrExist, "allocate unique directory write probe")
 }
 
 // sum returns the sum of a file's content, or "" if it cannot be read, because a

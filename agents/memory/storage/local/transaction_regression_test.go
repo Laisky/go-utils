@@ -341,13 +341,16 @@ func TestEmptyAppendCreatesFile(t *testing.T) {
 	require.FileExists(t, filepath.Join(root, txnProject, "memory", "s", "empty"))
 }
 
-// TestLeftoverProbeIsRemoved cleans up after a crash during preparation.
-func TestLeftoverProbeIsRemoved(t *testing.T) {
+// TestLegacyProbeNameIsNotOwned keeps even empty files that an earlier version
+// might have left behind, because their names do not establish ownership.
+func TestLegacyProbeNameIsNotOwned(t *testing.T) {
 	root := seedRoot(t)
 	probe := filepath.Join(root, txnProject, "memory", "s", ".memory-txn-probe")
 	require.NoError(t, os.WriteFile(probe, nil, 0o600))
 	require.NoError(t, changeAll(t.Context(), openTest(t, root), "one"))
-	require.Equal(t, stateAfter(), tree(t, filepath.Join(root, txnProject)))
+	expected := stateAfter()
+	expected["memory/s/.memory-txn-probe"] = ""
+	require.Equal(t, expected, tree(t, filepath.Join(root, txnProject)))
 }
 
 // TestSessionKeyCoversAliases maps names that can share a directory to one lock.
@@ -356,4 +359,41 @@ func TestSessionKeyCoversAliases(t *testing.T) {
 		require.Equal(t, sessionKey("session"), sessionKey(alias), "%q", alias)
 	}
 	require.NotEqual(t, sessionKey("session"), sessionKey("session-2"))
+}
+
+// TestPreparationPreservesExistingProbeName protects user files using a name
+// previously used by the preparation probe, including on pre-commit failure.
+func TestPreparationPreservesExistingProbeName(t *testing.T) {
+	for _, name := range []string{"abort", "commit"} {
+		t.Run(name, func(t *testing.T) {
+			ctx, root := t.Context(), seedRoot(t)
+			engine := openTest(t, root)
+			const prior = txnRoot + ".memory-txn-probe"
+			const target = txnRoot + "new"
+			require.NoError(t, engine.Write(ctx, txnProject, prior, "existing user data", memorystorage.WriteModeTruncate, 0))
+			before := tree(t, filepath.Join(root, txnProject))
+			txnCtx := ctx
+			if name == "abort" {
+				txnCtx = fault.With(ctx, func(step, _ string) error {
+					if step == "publish" {
+						return errInjected
+					}
+					return nil
+				})
+			}
+			err := engine.Transaction(txnCtx, txnProject, txnSession, func(view memorystorage.Engine) error {
+				return view.Write(txnCtx, txnProject, target, "new data", memorystorage.WriteModeTruncate, 0)
+			})
+			if name == "abort" {
+				require.ErrorIs(t, err, errInjected)
+				_, published := memorystorage.PublishedCommit(err)
+				require.False(t, published)
+			} else {
+				require.NoError(t, err)
+				before["memory/s/new"] = "new data"
+			}
+			require.Equal(t, before, tree(t, filepath.Join(root, txnProject)))
+			requireNoControlFiles(t, root)
+		})
+	}
 }
