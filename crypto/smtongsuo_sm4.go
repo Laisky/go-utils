@@ -8,6 +8,8 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 
+	"github.com/Laisky/go-utils/v7/internal/cryptowarn"
+
 	"github.com/Laisky/errors/v2"
 	"github.com/Laisky/zap"
 	"github.com/emmansun/gmsm/sm4"
@@ -173,6 +175,9 @@ func (t *Tongsuo) DecryptBySm4CbcBasicV1(ctx context.Context,
 		return nil, errors.Wrap(err, "decrypt")
 	}
 
+	if len(hmac) == 0 {
+		cryptowarn.Warn(cryptowarn.SM4CBC, cryptowarn.Decryption, 0)
+	}
 	return plaintext, nil
 }
 

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Laisky/go-utils/v7/internal/cryptowarn"
+
 	"github.com/Laisky/errors/v2"
 	"github.com/Laisky/zap"
 	"github.com/emmansun/gmsm/smx509"
@@ -267,6 +269,7 @@ func (t *Tongsuo) SignBySm2Sm3(ctx context.Context,
 		return nil, errors.Wrap(err, "read signature")
 	}
 
+	warnTongsuoKey(parentPrikeyPem, true, cryptowarn.Signing)
 	return signature, nil
 }
 
@@ -378,6 +381,7 @@ func (t *Tongsuo) VerifyBySm2Sm3(ctx context.Context,
 		return errors.New("verify by sm2 sm3: tongsuo did not report a successful verification")
 	}
 
+	warnTongsuoKey(pubkeyPem, false, cryptowarn.Verification)
 	return nil
 }
 
@@ -473,6 +477,7 @@ func (t *Tongsuo) EncryptBySm2(ctx context.Context,
 		return nil, errors.Wrap(err, "read cipher")
 	}
 
+	warnTongsuoKey(pubkeyPem, false, cryptowarn.Encryption)
 	return cipher, nil
 }
 
@@ -507,6 +512,7 @@ func (t *Tongsuo) DecryptBySm2(ctx context.Context,
 		return nil, errors.Wrap(err, "read data")
 	}
 
+	warnTongsuoKey(prikeyPem, true, cryptowarn.Decryption)
 	return data, nil
 }
 

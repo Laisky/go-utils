@@ -5,6 +5,8 @@ import (
 	"github.com/Laisky/errors/v2"
 	"github.com/golang-jwt/jwt/v5"
 
+	"github.com/Laisky/go-utils/v7/internal/cryptowarn"
+
 	gutils "github.com/Laisky/go-utils/v7"
 )
 
@@ -241,6 +243,7 @@ func (e *Type) SignByES256(claims jwt.Claims, opts ...DivideOption) (string, err
 	if err != nil {
 		return "", errors.Wrap(err, "sign token by ES256")
 	}
+	cryptowarn.PublicKey(&priKey.PublicKey, cryptowarn.JWTSigning, 0)
 	return signed, nil
 }
 
@@ -314,6 +317,7 @@ func (e *Type) ParseClaimsByES256(token string, claimsPtr jwt.Claims, opts ...Di
 		return errors.Wrap(err, "parse token by es256")
 	}
 
+	cryptowarn.PublicKey(pubKey, cryptowarn.JWTVerification, 0)
 	return nil
 }
 
@@ -344,5 +348,6 @@ func (e *Type) ParseClaimsByRS256(token string, claimsPtr jwt.Claims, opts ...Di
 		return errors.Wrap(err, "parse token by rs256")
 	}
 
+	cryptowarn.PublicKey(pubKey, cryptowarn.JWTVerification, 0)
 	return nil
 }

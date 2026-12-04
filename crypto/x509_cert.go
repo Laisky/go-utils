@@ -6,6 +6,8 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 
+	"github.com/Laisky/go-utils/v7/internal/cryptowarn"
+
 	"github.com/Laisky/errors/v2"
 )
 
@@ -156,5 +158,6 @@ func NewX509Cert(prikey crypto.PrivateKey, opts ...X509CertOption) (certDer []by
 		}
 	}
 
+	cryptowarn.Signer(prikey, cryptowarn.CertificateIssuance, tpl.SignatureAlgorithm)
 	return certDer, nil
 }

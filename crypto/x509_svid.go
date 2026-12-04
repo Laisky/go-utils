@@ -7,6 +7,8 @@ import (
 	"crypto/x509/pkix"
 	"encoding/asn1"
 
+	"github.com/Laisky/go-utils/v7/internal/cryptowarn"
+
 	"github.com/Laisky/errors/v2"
 	"github.com/spiffe/go-spiffe/v2/bundle/x509bundle"
 	"github.com/spiffe/go-spiffe/v2/spiffeid"
@@ -304,6 +306,7 @@ func VerifyX509SVID(certs []*x509.Certificate, bundles x509bundle.Source,
 		}
 		return spiffeid.ID{}, nil, errors.New("no chain has valid X.509-SVID signing certificates")
 	}
+	cryptowarn.VerifiedChains(validChains)
 	return id, validChains, nil
 }
 

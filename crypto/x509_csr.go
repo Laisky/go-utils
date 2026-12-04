@@ -8,6 +8,8 @@ import (
 	"net"
 	"net/url"
 
+	"github.com/Laisky/go-utils/v7/internal/cryptowarn"
+
 	"github.com/Laisky/errors/v2"
 )
 
@@ -329,5 +331,6 @@ func NewX509CSR(prikey crypto.PrivateKey, opts ...X509CSROption) (csrDer []byte,
 		}
 	}
 
+	cryptowarn.Signer(prikey, cryptowarn.CSRIssuance, csrTpl.SignatureAlgorithm)
 	return csrDer, nil
 }

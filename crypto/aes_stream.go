@@ -7,6 +7,8 @@ import (
 	"crypto/rand"
 	"io"
 
+	"github.com/Laisky/go-utils/v7/internal/cryptowarn"
+
 	"github.com/Laisky/errors/v2"
 )
 
@@ -42,6 +44,7 @@ func AesCtrStreamEncrypt(key []byte, reader io.Reader) (io.Reader, error) {
 	stream := cipher.NewCTR(block, iv)
 
 	// For empty input we still emit the IV so the stream is decodable.
+	cryptowarn.Warn(cryptowarn.AESCTR, cryptowarn.Encryption, 0)
 	return io.MultiReader(
 		bytes.NewReader(iv),
 		&cipher.StreamReader{
@@ -76,6 +79,7 @@ func AesCtrStreamDecrypt(key []byte, reader io.Reader) (io.Reader, error) {
 	}
 
 	stream := cipher.NewCTR(block, iv)
+	cryptowarn.Warn(cryptowarn.AESCTR, cryptowarn.Decryption, 0)
 	return &cipher.StreamReader{
 		S: stream,
 		R: reader,

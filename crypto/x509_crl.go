@@ -8,6 +8,8 @@ import (
 	"math/big"
 	"time"
 
+	"github.com/Laisky/go-utils/v7/internal/cryptowarn"
+
 	"github.com/Laisky/errors/v2"
 )
 
@@ -127,6 +129,7 @@ func NewX509CRL(ca *x509.Certificate,
 	if err != nil {
 		return nil, errors.Wrap(err, "create revocation list")
 	}
+	cryptowarn.Signer(prikey, cryptowarn.CRLIssuance, tpl.SignatureAlgorithm)
 	return crlDer, nil
 }
 
@@ -161,5 +164,6 @@ func VerifyCRL(ca *x509.Certificate, crl *x509.RevocationList) error {
 		return errors.Wrap(err, "verify CRL signature")
 	}
 
+	cryptowarn.PublicKey(ca.PublicKey, cryptowarn.CRLVerification, crl.SignatureAlgorithm)
 	return nil
 }
