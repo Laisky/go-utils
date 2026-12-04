@@ -4,6 +4,7 @@ import (
 	"context"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Laisky/errors/v2"
@@ -13,8 +14,11 @@ var projectRegex = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 
 // MCP FileIO tool argument names shared by every file operation.
 const (
-	mcpArgProject = "project"
-	mcpArgPath    = "path"
+	mcpArgProject         = "project"
+	mcpArgPath            = "path"
+	mcpArgOffset          = "offset"
+	mcpArgLength          = "length"
+	mcpArgExpectedVersion = "expected_version"
 )
 
 // MCPStorageConfig controls behavior of MCP-backed storage adapter.
@@ -23,7 +27,15 @@ type MCPStorageConfig struct {
 	RetryDelays  []time.Duration
 	DefaultDepth int
 	DefaultLimit int
+	// MaxFileBytes is the server's limit for one file. Zero selects the default of
+	// a FileIO server, 10,000,000 bytes, and a negative value disables the check.
+	// Memory transactions use it to reject a change that the server could not
+	// apply after the commit point, so set it if the server uses another limit.
+	MaxFileBytes int64
 }
+
+// defaultMaxFileBytes is the default file size limit of a FileIO server.
+const defaultMaxFileBytes = 10_000_000
 
 // MCPStorage implements Storage by calling MCP FileIO tools.
 type MCPStorage struct {
@@ -31,6 +43,12 @@ type MCPStorage struct {
 	retryDelays  []time.Duration
 	defaultDepth int
 	defaultLimit int
+	maxFileBytes int64
+
+	// versioned and unversioned cache what the server has definitely shown about
+	// file versions; neither is set until then. See mcp_versioned.go.
+	versioned   atomic.Bool
+	unversioned atomic.Bool
 }
 
 // NewMCPStorage creates a Storage adapter backed by MCP FileIO tools.
@@ -54,8 +72,14 @@ func NewMCPStorage(conf MCPStorageConfig) (*MCPStorage, error) {
 		defaultLimit = 50
 	}
 
+	maxFileBytes := conf.MaxFileBytes
+	if maxFileBytes == 0 {
+		maxFileBytes = defaultMaxFileBytes
+	}
+
 	return &MCPStorage{
 		caller:       conf.Caller,
+		maxFileBytes: maxFileBytes,
 		retryDelays:  retryDelays,
 		defaultDepth: min(defaultDepth, 32),
 		defaultLimit: min(defaultLimit, 5000),
@@ -110,8 +134,8 @@ func (storage *MCPStorage) Read(ctx context.Context, project, path string, offse
 	if err := storage.callWithRetry(ctx, "file_read", map[string]any{
 		mcpArgProject: project,
 		mcpArgPath:    path,
-		"offset":      offset,
-		"length":      length,
+		mcpArgOffset:  offset,
+		mcpArgLength:  length,
 	}, &out); err != nil {
 		return "", errors.Wrap(err, "call file_read")
 	}
@@ -120,6 +144,13 @@ func (storage *MCPStorage) Read(ctx context.Context, project, path string, offse
 }
 
 // Write writes content to file using selected write mode and offset.
+//
+// It is unconditional. Servers that require a precondition for every mutation
+// are detected from their rejection, after which each write is bound to the
+// version that is current when it is sent. Use VersionedStorage to protect a
+// read-modify-write sequence. An append whose acknowledgement was lost returns
+// ErrOutcomeUnknown on such servers. It is never repeated blindly, and finding the
+// same text in the file is no proof, because another client may have written it.
 func (storage *MCPStorage) Write(ctx context.Context,
 	project, path, content string, mode WriteMode, offset int64) error {
 	if err := validateProject(project); err != nil {
@@ -132,18 +163,22 @@ func (storage *MCPStorage) Write(ctx context.Context,
 		return errors.Wrap(err, "validate write mode")
 	}
 
-	if err := storage.callWithRetry(ctx, "file_write", map[string]any{
+	if storage.versioned.Load() {
+		return storage.writeLatest(ctx, project, path, content, mode, offset)
+	}
+	err := storage.callWithRetry(ctx, "file_write", map[string]any{
 		mcpArgProject:      project,
 		mcpArgPath:         path,
 		"content":          content,
 		"content_encoding": "utf-8",
 		"mode":             string(mode),
-		"offset":           offset,
-	}, nil); err != nil {
-		return errors.Wrap(err, "call file_write")
+		mcpArgOffset:       offset,
+	}, nil)
+	if storage.requiresVersions(err) {
+		return storage.writeLatest(ctx, project, path, content, mode, offset)
 	}
 
-	return nil
+	return errors.Wrap(err, "call file_write")
 }
 
 // Stat checks metadata and existence for target path.
@@ -282,7 +317,12 @@ func (storage *MCPStorage) Search(ctx context.Context,
 	return chunks, nil
 }
 
-// Delete deletes file or directory subtree.
+// Delete deletes file or directory subtree. On servers that require a
+// precondition for every mutation, each file is deleted at most once, at the
+// version first seen. A file that changes meanwhile is kept and reported with
+// ErrVersionConflict, or ErrOutcomeUnknown after a lost acknowledgement, because
+// the file now visible at its path may be another one, such as a shared default.
+// Deleting a subtree is not atomic, so an error can leave files behind.
 func (storage *MCPStorage) Delete(ctx context.Context, project, path string, recursive bool) error {
 	if err := validateProject(project); err != nil {
 		return errors.Wrap(err, "validate project")
@@ -291,15 +331,19 @@ func (storage *MCPStorage) Delete(ctx context.Context, project, path string, rec
 		return errors.Wrap(err, "validate path")
 	}
 
-	if err := storage.callWithRetry(ctx, "file_delete", map[string]any{
+	if storage.versioned.Load() {
+		return storage.deleteLatest(ctx, project, path, recursive)
+	}
+	err := storage.callWithRetry(ctx, "file_delete", map[string]any{
 		mcpArgProject: project,
 		mcpArgPath:    path,
 		"recursive":   recursive,
-	}, nil); err != nil {
-		return errors.Wrap(err, "call file_delete")
+	}, nil)
+	if storage.requiresVersions(err) {
+		return storage.deleteLatest(ctx, project, path, recursive)
 	}
 
-	return nil
+	return errors.Wrap(err, "call file_delete")
 }
 
 // callWithRetry retries retryable storage calls with exponential-like delay.

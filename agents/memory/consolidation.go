@@ -23,6 +23,13 @@ func (engine *StandardEngine) RunConsolidation(ctx context.Context, project, ses
 		return err
 	}
 
+	return engine.atomically(ctx, project, sessionID, func(bound *StandardEngine) error {
+		return bound.consolidate(ctx, project, sessionID)
+	})
+}
+
+// consolidate derives insights within the caller's transaction, if any.
+func (engine *StandardEngine) consolidate(ctx context.Context, project, sessionID string) error {
 	rawEvents, err := engine.loadRawEvents(ctx, project, sessionID)
 	if err != nil {
 		return errors.Wrap(err, "load raw events")
@@ -67,18 +74,23 @@ func (engine *StandardEngine) RunConsolidation(ctx context.Context, project, ses
 	}
 
 	watermarks, err := engine.loadWatermarks(ctx, project, sessionID)
+	if err != nil && engine.inTransaction() {
+		return errors.Wrap(err, "load transactional consolidation watermarks")
+	}
 	if err == nil {
 		watermarks.LastConsolidatedAt = now.Format(time.RFC3339)
 		watermarks.LastConsolidatedEvent = rawEvents[len(rawEvents)-1].ID
 		watermarks.InsightCount += len(newInsights)
-		_ = engine.writeWatermarks(ctx, project, sessionID, watermarks)
+		if writeErr := engine.writeWatermarks(
+			ctx, project, sessionID, watermarks,
+		); writeErr != nil && engine.inTransaction() {
+			return errors.Wrap(writeErr, "write transactional consolidation watermarks")
+		}
 	}
-	if metricsErr := engine.mutateMetrics(ctx, project, sessionID, func(metrics *MemoryMetrics) {
+	engine.recordMetrics(ctx, project, sessionID, func(metrics *MemoryMetrics) {
 		metrics.ConsolidationRunCount++
 		metrics.ConsolidationLagEvents = len(rawEvents)
-	}); metricsErr != nil {
-		// Metrics must not break consolidation.
-	}
+	})
 
 	return nil
 }

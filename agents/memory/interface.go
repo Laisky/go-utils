@@ -167,6 +167,16 @@ type HeuristicFactResult struct {
 }
 
 // NewEngine creates a standard memory engine with pluggable storage backend.
+//
+// Storage from local.NewEngine, mcp.NewEngine and files.NewMCPStorage gets atomic,
+// recoverable operations that are serialized per session across clients. So does
+// custom storage implementing storage.TransactionalEngine or
+// files.VersionedStorage, if its owner method returns the storage itself. A
+// wrapper that only promotes these methods from an embedded backend does not
+// qualify, because they bypass its own Read and Write. Such wrappers, other custom
+// storage, FileIO servers without file versions, and local storage without file
+// locks keep the historical independent writes, which are reported once in the
+// log. See docs/memory-transactions.md for guarantees and upgrade steps.
 func NewEngine(storage storageengine.Engine, conf Config) (*StandardEngine, error) {
 	return newStandardEngine(storage, conf)
 }

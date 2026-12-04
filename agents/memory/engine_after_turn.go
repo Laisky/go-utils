@@ -6,9 +6,17 @@ import (
 	"time"
 
 	"github.com/Laisky/errors/v2"
+
+	"github.com/Laisky/go-utils/v6/log"
 )
 
 // AfterTurn persists turn events, writes tiered facts, and updates metadata.
+//
+// With transactional storage all of it commits together, and a model-assisted
+// extraction runs before the commit, without blocking the session. Its decisions
+// about facts that another turn changed meanwhile are dropped; the model is not
+// called again. Retry the same turn after an error: a committed turn is detected
+// while its ID is retained (Config.MaxProcessedTurns).
 func (engine *StandardEngine) AfterTurn(ctx context.Context, in AfterTurnInput) error {
 	if err := validateAfterTurnInput(in); err != nil {
 		return errors.Wrap(err, "validate after-turn input")
@@ -18,7 +26,22 @@ func (engine *StandardEngine) AfterTurn(ctx context.Context, in AfterTurnInput) 
 	if err != nil {
 		return errors.Wrap(err, "normalize after-turn conversation")
 	}
+	var extraction *turnExtraction
+	if engine.heuristic != nil {
+		if extraction, err = engine.extractTurnFacts(ctx, in, conversation); err != nil {
+			return errors.Wrap(err, "extract turn facts")
+		}
+	}
 
+	return engine.atomically(ctx, in.Project, in.SessionID, func(bound *StandardEngine) error {
+		return bound.afterTurn(ctx, in, conversation, extraction)
+	})
+}
+
+// afterTurn persists a validated turn within the caller's transaction, if any.
+func (engine *StandardEngine) afterTurn(
+	ctx context.Context, in AfterTurnInput, conversation normalizedConversation, extraction *turnExtraction,
+) error {
 	if err := engine.ensureSessionScaffold(ctx, in.Project, in.SessionID); err != nil {
 		return errors.Wrap(err, "ensure session scaffold")
 	}
@@ -53,6 +76,7 @@ func (engine *StandardEngine) AfterTurn(ctx context.Context, in AfterTurnInput) 
 		now,
 		nowRFC3339,
 		persistInputItems,
+		extraction,
 	)
 	if err != nil {
 		return err
@@ -163,6 +187,7 @@ func (engine *StandardEngine) processTurnFacts(
 	now time.Time,
 	nowRFC3339 string,
 	persistInputItems []ResponseItem,
+	extraction *turnExtraction,
 ) (ActiveFactsIndex, error) {
 	activeIndex, err := engine.loadActiveFactsIndex(ctx, in.Project, in.SessionID)
 	if err != nil {
@@ -174,24 +199,28 @@ func (engine *StandardEngine) processTurnFacts(
 		existingFacts = append(existingFacts, fact)
 	}
 
-	facts := extractFacts(in.TurnID, nowRFC3339, persistInputItems)
-	deletedFactIDs := []string(nil)
-	if engine.heuristic != nil {
-		heuristicResult, heuristicErr := engine.heuristic.ExtractAndMergeFacts(
-			ctx,
-			HeuristicFactInput{
-				TurnID:        in.TurnID,
-				NowRFC3339:    nowRFC3339,
-				UserID:        in.UserID,
-				InputItems:    persistInputItems,
-				ExistingFacts: existingFacts,
-			},
-		)
-		if heuristicErr == nil {
-			facts = mergeFactCandidates(facts, heuristicResult.UpdatedFacts)
-			deletedFactIDs = heuristicResult.DeletedFactIDs
-		}
+	var result HeuristicFactResult
+	switch {
+	case extraction != nil:
+		result = extraction.resultFor(activeIndex.Facts)
+	case engine.heuristic == nil:
+	case engine.inTransaction():
+		// Storage had no transactions when the snapshot was due, but has them now,
+		// for example because its server was upgraded. Calling the model here would
+		// block the session.
+		log.Shared.Debug("memory storage now has transactions; this turn uses rule-based facts only")
+	default:
+		result = engine.modelFacts(ctx, HeuristicFactInput{
+			TurnID:        in.TurnID,
+			NowRFC3339:    nowRFC3339,
+			UserID:        in.UserID,
+			InputItems:    persistInputItems,
+			ExistingFacts: existingFacts,
+		})
 	}
+	facts := mergeFactCandidates(
+		extractFacts(in.TurnID, nowRFC3339, persistInputItems), result.UpdatedFacts)
+	deletedFactIDs := result.DeletedFactIDs
 
 	for idx := range facts {
 		facts[idx] = applyTierPolicy(now, engine.conf, facts[idx])
@@ -236,11 +265,9 @@ func (engine *StandardEngine) processTurnFacts(
 	if err = engine.writeActiveFactsIndex(ctx, in.Project, in.SessionID, activeIndex); err != nil {
 		return ActiveFactsIndex{}, errors.Wrap(err, "write active facts index")
 	}
-	if metricsErr := engine.mutateMetrics(ctx, in.Project, in.SessionID, func(metrics *MemoryMetrics) {
+	engine.recordMetrics(ctx, in.Project, in.SessionID, func(metrics *MemoryMetrics) {
 		metrics.DedupeSkipCount += mutationPlan.DedupeSkipCount
-	}); metricsErr != nil {
-		// Metrics must not break persistence.
-	}
+	})
 
 	return activeIndex, nil
 }
@@ -256,6 +283,9 @@ func (engine *StandardEngine) finalizeAfterTurn(
 	persistedTrimCount int,
 ) error {
 	watermarks, watermarkErr := engine.loadWatermarks(ctx, in.Project, in.SessionID)
+	if watermarkErr != nil && engine.inTransaction() {
+		return errors.Wrap(watermarkErr, "load transactional turn watermarks")
+	}
 	if watermarkErr == nil {
 		watermarks.LastProcessedTurnID = in.TurnID
 		if len(events) > 0 {
@@ -265,13 +295,15 @@ func (engine *StandardEngine) finalizeAfterTurn(
 			watermarks.RuntimeContextCount += len(events)
 		}
 		watermarks.ActiveFactCount = len(activeIndex.Facts)
-		_ = engine.writeWatermarks(ctx, in.Project, in.SessionID, watermarks)
+		if err := engine.writeWatermarks(
+			ctx, in.Project, in.SessionID, watermarks,
+		); err != nil && engine.inTransaction() {
+			return errors.Wrap(err, "write transactional turn watermarks")
+		}
 	}
-	if metricsErr := engine.mutateMetrics(ctx, in.Project, in.SessionID, func(metrics *MemoryMetrics) {
+	engine.recordMetrics(ctx, in.Project, in.SessionID, func(metrics *MemoryMetrics) {
 		metrics.PersistedHistoryTrimCount += max(0, persistedTrimCount)
-	}); metricsErr != nil {
-		// Metrics must not break persistence.
-	}
+	})
 
 	meta.Version = 1
 	meta.LatestTurnID = in.TurnID

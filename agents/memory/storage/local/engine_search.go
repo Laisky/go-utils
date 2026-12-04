@@ -21,6 +21,16 @@ import (
 func (engine *Engine) Search(
 	ctx context.Context, project, query, pathPrefix string, limit int,
 ) ([]memorystorage.FileChunk, error) {
+	if err := engine.settleTree(ctx, project, pathPrefix, ""); err != nil {
+		return nil, err
+	}
+	return engine.searchUnlocked(ctx, project, query, pathPrefix, limit)
+}
+
+// searchUnlocked validates and runs one search without transaction coordination.
+func (engine *Engine) searchUnlocked(
+	ctx context.Context, project, query, pathPrefix string, limit int,
+) ([]memorystorage.FileChunk, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, errors.Wrap(err, "search context")
 	}

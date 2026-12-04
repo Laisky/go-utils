@@ -49,6 +49,14 @@ const (
 	ErrorCodeResourceBusy ErrorCode = "RESOURCE_BUSY"
 	// ErrorCodeSearchBackendError indicates search backend unavailable.
 	ErrorCodeSearchBackendError ErrorCode = "SEARCH_BACKEND_ERROR"
+	// ErrorCodeInvalidArgument indicates a malformed or contradictory argument.
+	ErrorCodeInvalidArgument ErrorCode = "INVALID_ARGUMENT"
+	// ErrorCodePreconditionRequired indicates a mutation without a version
+	// precondition. The server rejects it before accessing storage.
+	ErrorCodePreconditionRequired ErrorCode = "PRECONDITION_REQUIRED"
+	// ErrorCodeVersionConflict indicates a stale version precondition. Errors
+	// with this code match ErrVersionConflict.
+	ErrorCodeVersionConflict ErrorCode = "VERSION_CONFLICT"
 )
 
 // ToolError stores normalized MCP tool-level error payload.
@@ -69,6 +77,12 @@ func (err *ToolError) Error() string {
 	}
 
 	return string(err.Code) + ": " + err.Message
+}
+
+// Is reports whether target is ErrVersionConflict and the server rejected a
+// stale version, so callers can use errors.Is without depending on tool codes.
+func (err *ToolError) Is(target error) bool {
+	return err != nil && target == ErrVersionConflict && err.Code == ErrorCodeVersionConflict
 }
 
 // IsRetryable reports whether current tool error can be retried.

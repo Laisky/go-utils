@@ -27,6 +27,10 @@ type Config struct {
 	RetryDelays  []time.Duration
 	DefaultDepth int
 	DefaultLimit int
+	// MaxFileBytes is the server's limit for one file; see
+	// files.MCPStorageConfig. Like the three settings above, it is only used with
+	// Caller. An Endpoint uses the defaults.
+	MaxFileBytes int64
 }
 
 // NewEngine creates an MCP plugin implementing the standard memory storage interface.
@@ -45,6 +49,7 @@ func NewEngine(ctx context.Context, conf Config) (memorystorage.Engine, error) {
 			RetryDelays:  conf.RetryDelays,
 			DefaultDepth: conf.DefaultDepth,
 			DefaultLimit: conf.DefaultLimit,
+			MaxFileBytes: conf.MaxFileBytes,
 		})
 		if err != nil {
 			return nil, errors.Wrap(err, "new mcp storage from caller")

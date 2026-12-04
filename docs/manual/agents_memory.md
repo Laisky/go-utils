@@ -528,21 +528,21 @@ host (there is no implicit loopback exception). The built-in client only follows
 | `Project`           | Yes      | Tenant/project namespace.                                                                                                                                                                        |
 | `SessionID`         | Yes      | Session identifier.                                                                                                                                                                              |
 | `UserID`            | No       | Optional user identifier.                                                                                                                                                                        |
-| `TurnID`            | Yes      | Identifier checked against retained processed-turn IDs; not a transaction or durable exactly-once receipt.                                                                                                                          |
+| `TurnID`            | Yes      | Identifier checked against retained processed-turn IDs. Retry a failed turn with the same ID and input.                                                                                                                          |
 | `ConversationItems` | No       | Full caller-visible conversation slice used by explicit V2 reconciliation.                                                                                                                       |
 | `CurrentInputStart` | No       | Start index of current-turn items inside `ConversationItems`.                                                                                                                                    |
 | `CurrentInputCount` | No       | Count of current-turn items inside `ConversationItems`.                                                                                                                                          |
 | `InputItems`        | No       | Legacy input path. When callers pass `BeforeTurnOutput.InputItems`, engine strips generated `<memory_reference>` blocks and trims a replayed recent-context prefix before persisting turn delta. |
 | `OutputItems`       | No       | Model output items to persist as turn events.                                                                                                                                                    |
 
-**Persistence limitation:** `AfterTurn` suppresses a sequential repeat of a
-successfully recorded turn only while its `TurnID` remains in
-`processed_turn_ids` (bounded by `MaxProcessedTurns`). This is not atomic
-persistence or exactly-once processing. Retries after partial failures or
-ambiguous acknowledgements, and concurrent calls from independent engines,
-can duplicate events or lose updates. See [recovery and concurrency
-limitations](../../agents/memory/transaction_safety.md). Issue #145 remains
-unresolved.
+With local storage, and with FileIO servers that enforce file versions,
+everything `AfterTurn` saves is committed together, and concurrent calls on one
+session are serialized. After an error, retry the same turn: a committed turn is
+not applied again while its `TurnID` remains in `processed_turn_ids` (bounded by
+`MaxProcessedTurns`). Other custom storage and older FileIO servers keep the
+previous, weaker behavior and log a warning. See
+[memory transactions](../memory-transactions.md) for guarantees, errors, limits,
+and upgrade and rollback steps.
 
 
 V2 recommendation:
@@ -652,7 +652,9 @@ Behavior summary:
 
 1. Compacts runtime context when needed.
 2. Archives old raw shards.
-3. Sweeps expired L1/L2 facts.
+3. Sweeps expired L1/L2 facts. Facts that cannot be decoded are removed on the
+   same schedule; see
+   [memory transactions](../memory-transactions.md#what-is-guaranteed).
 4. Runs bounded offline consolidation into insight records.
 5. Refreshes `.abstract` and `.overview` files.
 6. Updates metadata, watermarks, and metrics.
@@ -759,6 +761,7 @@ Compatibility behavior:
 3. Load bounded insight recall from `/insights/...`
 4. Search related chunks via storage `Search`
     - Search retrieval is best-effort; search errors are ignored and request assembly continues.
+    - The search query is a separate, UTF-8-safe excerpt of at most 4,096 bytes. The model always receives the complete input.
 5. Remove duplicate engine-recalled recent items already present in caller history/current items
 6. Build memory block + caller history + recent context + current input
 7. Estimate token load
@@ -781,14 +784,14 @@ From `agents/memory/storage/local` implementation:
 
 ### 10.2 `AfterTurn`
 
-**Persistence limitation:** `AfterTurn` suppresses a sequential repeat of a
-successfully recorded turn only while its `TurnID` remains in
-`processed_turn_ids` (bounded by `MaxProcessedTurns`). This is not atomic
-persistence or exactly-once processing. Retries after partial failures or
-ambiguous acknowledgements, and concurrent calls from independent engines,
-can duplicate events or lose updates. See [recovery and concurrency
-limitations](../../agents/memory/transaction_safety.md). Issue #145 remains
-unresolved.
+With local storage, and with FileIO servers that enforce file versions,
+everything `AfterTurn` saves is committed together, and concurrent calls on one
+session are serialized. After an error, retry the same turn: a committed turn is
+not applied again while its `TurnID` remains in `processed_turn_ids` (bounded by
+`MaxProcessedTurns`). Other custom storage and older FileIO servers keep the
+previous, weaker behavior and log a warning. See
+[memory transactions](../memory-transactions.md) for guarantees, errors, limits,
+and upgrade and rollback steps.
 
 1. Ensure scaffold files (`policy`, summaries, watermarks)
 2. Check retained processed-turn IDs for a previously completed sequential turn

@@ -195,13 +195,16 @@ make lint
 go test -race -cover ./...
 ```
 
+Run the suite as a nonroot user on Unix. Memory storage tests that need real
+permission failures are skipped when run as root.
+
 Tongsuo-backed crypto integration tests need the `tongsuo` executable. CI builds the version pinned in its workflow; tests that depend on it are skipped when it is absent locally. A run with skipped integrations is not equivalent to the full CI environment. Threshold RSA key generation can also make the suite slow; see its [testing notes](crypto/threshold/signature/TESTING.md).
 
 Read [AGENTS.md](AGENTS.md) for repository-specific development instructions. Open a [GitHub issue](https://github.com/Laisky/go-utils/issues) for questions or bugs, and a [pull request](https://github.com/Laisky/go-utils/pulls) for changes. Never include live credentials, private keys, or sensitive production data in a public report.
 
 ## Further reading
 
-[Package recipes](docs/modules.md) · [API reference](https://pkg.go.dev/github.com/Laisky/go-utils/v6) · [Agent memory manual](docs/manual/agents_memory.md) · [Agent memory architecture](docs/arch/agents_memory_v2.md) · [MCP FileIO reference](docs/ref/mcp_fileio.md) · [Logging guide](docs/manual/logs.md) · [Changelog](CHANGELOG.md)
+[Package recipes](docs/modules.md) · [API reference](https://pkg.go.dev/github.com/Laisky/go-utils/v6) · [Agent memory manual](docs/manual/agents_memory.md) · [Transactional memory](docs/memory-transactions.md) · [Agent memory architecture](docs/arch/agents_memory_v2.md) · [MCP FileIO reference](docs/ref/mcp_fileio.md) · [Logging guide](docs/manual/logs.md) · [Changelog](CHANGELOG.md)
 
 ## License
 

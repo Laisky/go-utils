@@ -3,6 +3,7 @@ package memory
 import (
 	"fmt"
 	"path"
+	"strings"
 	"time"
 )
 
@@ -130,6 +131,32 @@ func archiveShardPath(sessionID string, shardDate time.Time, rawName string) str
 		day.Format("02"),
 		rawName+".zst",
 	)
+}
+
+// tierShardLastDay returns the last UTC day whose facts are stored in a daily L1 or
+// weekly L2 shard. ok is false for every other file, so its age is unknown.
+func tierShardLastDay(sessionID, tier, filePath string) (day time.Time, ok bool) {
+	period := strings.TrimSuffix(strings.TrimPrefix(path.Base(filePath), "facts-"), ".jsonl")
+	switch tier {
+	case memoryTierL1:
+		parsed, err := time.Parse("20060102", period)
+		if err != nil {
+			return time.Time{}, false
+		}
+		day = parsed
+	case memoryTierL2:
+		var year, week int
+		if _, err := fmt.Sscanf(period, "%d-W%d", &year, &week); err != nil {
+			return time.Time{}, false
+		}
+		// The first ISO week contains January 4, and weeks end on Sunday.
+		day = time.Date(year, time.January, 4, 0, 0, 0, 0, time.UTC)
+		day = day.AddDate(0, 0, (7-int(day.Weekday()))%7+7*(week-1))
+	default:
+		return time.Time{}, false
+	}
+	// This also rejects dates that do not exist, and files elsewhere.
+	return day, tierFactsShardPath(sessionID, tier, day) == filePath
 }
 
 // tierFactsShardPath returns a tier-specific sharded facts file path.
