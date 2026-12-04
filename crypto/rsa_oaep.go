@@ -7,6 +7,8 @@ import (
 	"crypto/sha256"
 	"io"
 
+	"github.com/Laisky/go-utils/v6/internal/cryptowarn"
+
 	"github.com/Laisky/errors/v2"
 )
 
@@ -42,6 +44,9 @@ func RSAEncryptByOAEP(pubkey *rsa.PublicKey, plain []byte) (cipher []byte, err e
 		}
 		cipher = append(cipher, cipherChunk...)
 		plain = plain[n:]
+	}
+	if len(cipher) != 0 {
+		cryptowarn.Warn(cryptowarn.LegacyRSAOAEP, cryptowarn.Encryption, 0)
 	}
 	return cipher, nil
 }
@@ -79,5 +84,8 @@ func RSADecryptByOAEP(prikey *rsa.PrivateKey, cipher []byte) (plain []byte, err 
 		plain = append(plain, plainChunk...)
 	}
 
+	if len(cipher) != 0 {
+		cryptowarn.Warn(cryptowarn.LegacyRSAOAEP, cryptowarn.Decryption, 0)
+	}
 	return plain, nil
 }

@@ -11,6 +11,8 @@ import (
 	"io"
 	"math/big"
 
+	"github.com/Laisky/go-utils/v6/internal/cryptowarn"
+
 	"github.com/Laisky/errors/v2"
 	"go.dedis.ch/kyber/v3"
 	"go.dedis.ch/kyber/v3/sign/schnorr"
@@ -63,6 +65,7 @@ func SignBySchnorrSha256(suite dediskey.Suite, prikey kyber.Scalar, reader io.Re
 		return nil, errors.Wrap(err, "schnorr sign")
 	}
 
+	cryptowarn.Warn(cryptowarn.Schnorr, cryptowarn.Signing, 0)
 	return sig, nil
 }
 
@@ -77,6 +80,7 @@ func VerifyBySchnorrSha256(suite dediskey.Suite, pubkey kyber.Point, reader io.R
 		return errors.Wrap(err, "schnorr verify")
 	}
 
+	cryptowarn.Warn(cryptowarn.Schnorr, cryptowarn.Verification, 0)
 	return nil
 }
 
@@ -99,6 +103,7 @@ func SignByRSAPKCS1v15WithSHA256(prikey *rsa.PrivateKey, content []byte) ([]byte
 		return nil, errors.Wrap(err, "rsa pkcs1v15 sign")
 	}
 
+	cryptowarn.PublicKey(&prikey.PublicKey, cryptowarn.Signing, 0)
 	return sig, nil
 }
 
@@ -109,6 +114,7 @@ func VerifyByRSAPKCS1v15WithSHA256(pubKey *rsa.PublicKey, content []byte, sig []
 		return errors.Wrap(err, "rsa pkcs1v15 verify")
 	}
 
+	cryptowarn.PublicKey(pubKey, cryptowarn.Verification, 0)
 	return nil
 }
 
@@ -122,6 +128,7 @@ func SignByRSAPSSWithSHA256(prikey *rsa.PrivateKey, content []byte) ([]byte, err
 		return nil, errors.Wrap(err, "rsa pss sign")
 	}
 
+	cryptowarn.PublicKey(&prikey.PublicKey, cryptowarn.Signing, 0)
 	return sig, nil
 }
 
@@ -132,6 +139,7 @@ func VerifyByRSAPSSWithSHA256(pubKey *rsa.PublicKey, content []byte, sig []byte)
 		return errors.Wrap(err, "rsa pss verify")
 	}
 
+	cryptowarn.PublicKey(pubKey, cryptowarn.Verification, 0)
 	return nil
 }
 
@@ -146,6 +154,7 @@ func SignReaderByRSAWithSHA256(prikey *rsa.PrivateKey, reader io.Reader) (sig []
 		return nil, errors.Wrap(err, "rsa pkcs1v15 sign")
 	}
 
+	cryptowarn.PublicKey(&prikey.PublicKey, cryptowarn.Signing, 0)
 	return sig, nil
 }
 
@@ -160,6 +169,7 @@ func VerifyReaderByRSAWithSHA256(pubKey *rsa.PublicKey, reader io.Reader, sig []
 		return errors.Wrap(err, "rsa pkcs1v15 verify")
 	}
 
+	cryptowarn.PublicKey(pubKey, cryptowarn.Verification, 0)
 	return nil
 }
 
@@ -188,6 +198,7 @@ func SignByECDSAWithSHA256(prikey *ecdsa.PrivateKey, content []byte) (r, s *big.
 		return nil, nil, errors.Wrap(err, "ecdsa sign")
 	}
 
+	cryptowarn.PublicKey(&prikey.PublicKey, cryptowarn.Signing, 0)
 	return r, s, nil
 }
 
@@ -198,7 +209,11 @@ func VerifyByECDSAWithSHA256(pubKey *ecdsa.PublicKey, content []byte, r, s *big.
 		return false
 	}
 	hash := sha256.Sum256(content)
-	return ecdsa.Verify(pubKey, hash[:], r, s)
+	verified := ecdsa.Verify(pubKey, hash[:], r, s)
+	if verified {
+		cryptowarn.PublicKey(pubKey, cryptowarn.Verification, 0)
+	}
+	return verified
 }
 
 // SignByECDSAWithSHA256AndBase64 generate signature by ecdsa private key use sha256
@@ -209,6 +224,7 @@ func SignByECDSAWithSHA256AndBase64(prikey *ecdsa.PrivateKey, content []byte) (s
 		return "", errors.Wrap(err, "sign")
 	}
 
+	cryptowarn.PublicKey(&prikey.PublicKey, cryptowarn.Signing, 0)
 	return EncodeES256SignByBase64(r, s), nil
 }
 
@@ -224,7 +240,11 @@ func VerifyByECDSAWithSHA256AndBase64(pubKey *ecdsa.PublicKey, content []byte, s
 		return false, errors.New("invalid ECDSA key or signature components")
 	}
 	hash := sha256.Sum256(content)
-	return ecdsa.Verify(pubKey, hash[:], r, s), nil
+	verified := ecdsa.Verify(pubKey, hash[:], r, s)
+	if verified {
+		cryptowarn.PublicKey(pubKey, cryptowarn.Verification, 0)
+	}
+	return verified, nil
 }
 
 // SignReaderByECDSAWithSHA256 generate signature by ecdsa private key use sha256
@@ -238,6 +258,7 @@ func SignReaderByECDSAWithSHA256(prikey *ecdsa.PrivateKey, reader io.Reader) (r,
 		return nil, nil, errors.Wrap(err, "ecdsa sign")
 	}
 
+	cryptowarn.PublicKey(&prikey.PublicKey, cryptowarn.Signing, 0)
 	return r, s, nil
 }
 
@@ -255,7 +276,11 @@ func VerifyReaderByECDSAWithSHA256(pubKey *ecdsa.PublicKey, reader io.Reader, r,
 		return false, errors.Wrap(err, "read content")
 	}
 
-	return ecdsa.Verify(pubKey, hasher.Sum(nil), r, s), nil
+	verified := ecdsa.Verify(pubKey, hasher.Sum(nil), r, s)
+	if verified {
+		cryptowarn.PublicKey(pubKey, cryptowarn.Verification, 0)
+	}
+	return verified, nil
 }
 
 const (
@@ -285,6 +310,7 @@ func SignReaderByEd25519WithSHA256(prikey ed25519.PrivateKey, reader io.Reader) 
 		return nil, errors.Wrap(err, "ed25519 sign")
 	}
 
+	cryptowarn.Warn(cryptowarn.Ed25519, cryptowarn.Signing, 0)
 	return sig, nil
 }
 
@@ -310,6 +336,9 @@ func VerifyReaderByEd25519WithSHA256(pubKey ed25519.PublicKey, reader io.Reader,
 	err := ed25519.VerifyWithOptions(pubKey, hasher.Sum(nil), sig, &ed25519.Options{
 		Hash: crypto.Hash(0),
 	})
+	if err == nil {
+		cryptowarn.PublicKey(pubKey, cryptowarn.Verification, 0)
+	}
 	return errors.Wrap(err, "verify")
 }
 

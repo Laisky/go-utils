@@ -5,6 +5,8 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/Laisky/go-utils/v6/internal/cryptowarn"
+
 	"github.com/Laisky/errors/v2"
 	"github.com/Laisky/zap"
 
@@ -24,6 +26,7 @@ func (t *Tongsuo) NewPrikey(ctx context.Context) (prikeyPem []byte, err error) {
 		return nil, errors.Wrap(err, "generate new private key")
 	}
 
+	cryptowarn.Warn(cryptowarn.SM2, cryptowarn.KeyGeneration, 0)
 	return prikeyPem, nil
 }
 

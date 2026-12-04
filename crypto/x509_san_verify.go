@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"crypto/x509"
 
+	"github.com/Laisky/go-utils/v6/internal/cryptowarn"
+
 	"github.com/Laisky/errors/v2"
 )
 
@@ -27,6 +29,7 @@ func VerifyX509CertURI(
 	}
 	for _, value := range values {
 		if value == authorizedURI {
+			cryptowarn.VerifiedChains(chains)
 			return chains, nil
 		}
 	}
@@ -49,6 +52,7 @@ func VerifyX509CertEmail(
 	}
 	for _, value := range parsed.EmailAddresses {
 		if value == authorizedEmail {
+			cryptowarn.VerifiedChains(chains)
 			return chains, nil
 		}
 	}

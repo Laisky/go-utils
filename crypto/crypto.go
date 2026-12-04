@@ -21,6 +21,8 @@ import (
 	"io"
 	"math/big"
 
+	"github.com/Laisky/go-utils/v6/internal/cryptowarn"
+
 	"github.com/Laisky/errors/v2"
 )
 
@@ -108,6 +110,9 @@ func RSAEncryptByPKCS1v15(pubkey *rsa.PublicKey, plain []byte) (cipher []byte, e
 		cipher = append(cipher, cipherChunk...)
 	}
 
+	if len(cipher) != 0 {
+		cryptowarn.Warn(cryptowarn.LegacyRSAPKCS1, cryptowarn.Encryption, 0)
+	}
 	return cipher, nil
 }
 
@@ -144,6 +149,9 @@ func RSADecryptByPKCS1v15(prikey *rsa.PrivateKey, cipher []byte) (plain []byte, 
 		plain = append(plain, plainChunk...)
 	}
 
+	if len(cipher) != 0 {
+		cryptowarn.Warn(cryptowarn.LegacyRSAPKCS1, cryptowarn.Decryption, 0)
+	}
 	return plain, nil
 }
 

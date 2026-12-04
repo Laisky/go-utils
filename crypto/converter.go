@@ -13,6 +13,8 @@ import (
 	"encoding/pem"
 	"strings"
 
+	"github.com/Laisky/go-utils/v6/internal/cryptowarn"
+
 	"github.com/Laisky/errors/v2"
 )
 
@@ -53,6 +55,7 @@ func NewRSAPrikey(bits RSAPrikeyBits) (*rsa.PrivateKey, error) {
 		return nil, errors.Wrapf(err, "generate rsa %d private key", bits)
 	}
 
+	cryptowarn.PublicKey(&prikey.PublicKey, cryptowarn.KeyGeneration, 0)
 	return prikey, nil
 }
 
@@ -87,12 +90,16 @@ func NewECDSAPrikey(curve ECDSACurve) (*ecdsa.PrivateKey, error) {
 		return nil, errors.Wrapf(err, "generate ecdsa %s private key", curve)
 	}
 
+	cryptowarn.PublicKey(&prikey.PublicKey, cryptowarn.KeyGeneration, 0)
 	return prikey, nil
 }
 
 // NewEd25519Prikey new ed25519 private key
 func NewEd25519Prikey() (ed25519.PrivateKey, error) {
 	_, pri, err := ed25519.GenerateKey(rand.Reader)
+	if err == nil {
+		cryptowarn.Warn(cryptowarn.Ed25519, cryptowarn.KeyGeneration, 0)
+	}
 	return pri, errors.WithStack(err)
 }
 
