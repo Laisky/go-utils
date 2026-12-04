@@ -36,13 +36,14 @@ retains the existing standard `net/http` client with the alert timeout.
 `WithAlertPushTimeout` still bounds every request through its context; a shorter
 client timeout also applies. Close cancels in-flight requests rather than flushing.
 
-Delivery reads at most 1 MiB of each response, after any decompression by the
-transport, and ignores the rest. This limit keeps a faulty or hostile endpoint
-from using up memory or delaying `Close`, and cannot be changed. Normal
-responses are much smaller. If the JSON reply does not end within the limit,
-the delivery is logged as failed, although the server may have accepted the
-alert. The limit is applied to a copy of the client for each delivery, so the
-supplied client and the requests it sends do not change.
+GraphQL reads at most 1 MiB of the final response, after any decompression by
+the transport. This fixed budget bounds the response-processing work done by
+Alert. A complete JSON reply within the budget still succeeds with extra data
+following it. If the reply needs more bytes, delivery is logged as failed even
+if the server accepted the alert. GraphQL uses the caller's original HTTP client
+without wrapping the transport or mutating its response. The budget does not
+cover reads in caller-provided redirect callbacks, net/http's own redirect
+handling, or buffering inside a custom transport.
 
 HTTP endpoints and redirects remain supported. Go 307/308 redirects can replay
 the GraphQL POST body, including its token and message, and custom headers can

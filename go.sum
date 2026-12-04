@@ -6,8 +6,8 @@ github.com/Laisky/go-chaining v0.0.0-20180507092046-43dcdc5a21be h1:7Rxhm6IjOtDA
 github.com/Laisky/go-chaining v0.0.0-20180507092046-43dcdc5a21be/go.mod h1:1mdzaETo0kjvCQICPSePsoaatJN4l7JvEA1200lyevo=
 github.com/Laisky/golang-fifo v1.0.1-0.20240403092208-1d90c6c33e11 h1:floHhmC3CTMGzxG0pagDMNLIWchPpbJocYKL5DtphGg=
 github.com/Laisky/golang-fifo v1.0.1-0.20240403092208-1d90c6c33e11/go.mod h1:j90tUqwBaEncIzpAd6ZGPZHWjclgAyMY8fdOqsewitE=
-github.com/Laisky/graphql v1.0.6 h1:NEULGxfxo+wbsW2OmqBXOMNUGgqo8uFjWNabwuNK10g=
-github.com/Laisky/graphql v1.0.6/go.mod h1:zaKVqXmMQTnTkFJ2AA53oyBWMzlGCnzr3aodKTrtOxI=
+github.com/Laisky/graphql v1.0.7-0.20261204141534-12dbe350956e h1:S6HeD2mug/csahIheOJHWegrcBRDwjXpiDyh0fN2fP8=
+github.com/Laisky/graphql v1.0.7-0.20261204141534-12dbe350956e/go.mod h1:zaKVqXmMQTnTkFJ2AA53oyBWMzlGCnzr3aodKTrtOxI=
 github.com/Laisky/zap v1.27.1-0.20261006114731-55f41c2b5061 h1:E8C3fmKMRrmd2ioA1P4RqjOFOEKokAxAE7VpH4d+YAo=
 github.com/Laisky/zap v1.27.1-0.20261006114731-55f41c2b5061/go.mod h1:wgH1p0f+NnmYyrxSDfc5nuQLj2ApQBsGiCMC5l/jxXI=
 github.com/OneOfOne/xxhash v1.2.2 h1:KMrpdQIwFcEqXDklaen+P1axHaj9BSKzvpUUfnHldSE=

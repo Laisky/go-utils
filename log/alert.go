@@ -107,8 +107,9 @@ func WithAlertHookLevel(level zapcore.Level) AlertOption {
 // WithAlertHTTPClient uses client as configured for alert delivery without mutating it.
 // A nil client retains the default client. Transport, redirects, cookies and TLS
 // remain caller-controlled; the per-request alert timeout and cancellation still apply.
-// Delivery reads at most 1 MiB of each response, after any decompression by the
-// transport, and ignores the rest.
+// GraphQL reads at most 1 MiB of the final response after transport
+// decompression. net/http redirect handling, caller redirect callbacks and
+// buffering within a custom transport are outside that limit.
 // Callers must not mutate the client concurrently with delivery.
 func WithAlertHTTPClient(client *http.Client) AlertOption {
 	return func(o *alertOption) error {

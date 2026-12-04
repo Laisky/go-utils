@@ -40,6 +40,7 @@ type countedBody struct {
 	io.Reader
 	read   atomic.Int64
 	closed chan struct{}
+	closer io.Closer
 }
 
 // Read counts the bytes it returns.
@@ -52,6 +53,9 @@ func (b *countedBody) Read(p []byte) (int, error) {
 // Close records that the response was released. A second call panics.
 func (b *countedBody) Close() error {
 	close(b.closed)
+	if b.closer != nil {
+		return errors.Wrap(b.closer.Close(), "close counted body")
+	}
 	return nil
 }
 
@@ -153,6 +157,45 @@ func TestAlertResponseLimitAfterDecompression(t *testing.T) {
 	require.Equal(t, alertTestResponseLimit, strings.Count(err.Error(), "A"))
 }
 
+// TestAlertResponseLimitAfterDecompressionOK verifies a valid oversized JSON
+// reply is also limited, after net/http expands it. Count the bytes delivered
+// by that original gzip-decoding body, not the compressed wire representation.
+func TestAlertResponseLimitAfterDecompressionOK(t *testing.T) {
+	var compressed bytes.Buffer
+	writer := gzip.NewWriter(&compressed)
+	_, err := io.WriteString(writer, `{"data":{"TelegramMonitorAlert":{"name":"`)
+	require.NoError(t, err)
+	_, err = io.Copy(writer, io.LimitReader(repeatedByte('A'), 4*alertTestResponseLimit))
+	require.NoError(t, err)
+	_, err = io.WriteString(writer, `"}}}`)
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Encoding", "gzip")
+		_, _ = w.Write(compressed.Bytes()) // The reader can close the connection early.
+	}))
+	defer server.Close()
+
+	var body *countedBody
+	client := &http.Client{Transport: &contractTransport{roundTrip: func(r *http.Request) (*http.Response, error) {
+		resp, err := http.DefaultTransport.RoundTrip(r)
+		if err != nil {
+			return nil, errors.Wrap(err, "read local gzip fixture")
+		}
+		if !resp.Uncompressed {
+			t.Error("fixture must be decompressed by the standard transport")
+		}
+		body = &countedBody{Reader: resp.Body, closer: resp.Body, closed: make(chan struct{})}
+		resp.Body = body
+		return resp, nil
+	}}}
+	require.ErrorIs(t, mutateOnce(newResponseAlert(t, server.URL, client)), io.ErrUnexpectedEOF)
+	require.NotNil(t, body)
+	require.Equal(t, int64(alertTestResponseLimit), body.read.Load())
+	awaitAlertStage(t, body.closed, "oversized gzip response was not closed")
+}
+
 // TestAlertResponseLimitKeepsCallerState uses the caller's settings as they are at
 // each delivery, and modifies neither its client nor its transport's response.
 func TestAlertResponseLimitKeepsCallerState(t *testing.T) {
@@ -172,11 +215,21 @@ func TestAlertResponseLimitKeepsCallerState(t *testing.T) {
 	require.NoError(t, err)
 	endpoint, err := url.Parse("http://fixture.invalid")
 	require.NoError(t, err)
-	client := &http.Client{Transport: first, Timeout: time.Minute}
+	client := &http.Client{Transport: first}
 	alert := newResponseAlert(t, endpoint.String(), client)
 
 	require.NoError(t, mutateOnce(alert))
-	require.IsType(t, io.NopCloser(strings.NewReader("")), response.Body, "the transport's response must not change")
+	require.IsType(t, io.NopCloser(strings.NewReader("")), response.Body, "the limiter must not replace the transport's response body")
+	// The original net/http client can itself wrap a response with a timeout
+	// timer. Alert must preserve that behavior, not pretend no wrapper exists.
+	client.Timeout = time.Minute
+	baseline, err := client.Get(endpoint.String()) //nolint:noctx // synchronous local transport
+	require.NoError(t, err)
+	require.NoError(t, baseline.Body.Close())
+	timedBody := baseline.Body
+	used = nil
+	require.NoError(t, mutateOnce(alert))
+	require.IsType(t, timedBody, response.Body, "a timed response must match bare net/http")
 	jar.SetCookies(endpoint, []*http.Cookie{{Name: "session", Value: "new"}})
 	client.Transport, client.Jar = second, jar
 	require.NoError(t, mutateOnce(alert))
@@ -188,13 +241,11 @@ func TestAlertResponseLimitKeepsCallerState(t *testing.T) {
 // net/http needs their concrete type, for example to explain a TLS mismatch.
 func TestAlertResponseLimitKeepsTransportErrors(t *testing.T) {
 	failure := errors.New("injected transport failure")
-	for _, expected := range []error{failure, nil} {
-		transport := &contractTransport{roundTrip: func(*http.Request) (*http.Response, error) { return nil, expected }}
-		request := httptest.NewRequest(http.MethodPost, "http://fixture.invalid", nil)
-		resp, err := truncatingTransport{base: transport}.RoundTrip(request) //nolint:bodyclose // there is no response
-		require.Nil(t, resp)
-		require.Equal(t, expected, err)
-	}
+	transport := &contractTransport{roundTrip: func(*http.Request) (*http.Response, error) { return nil, failure }}
+	err := mutateOnce(newResponseAlert(t, "http://fixture.invalid", &http.Client{Transport: transport}))
+	var requestErr *url.Error
+	require.ErrorAs(t, err, &requestErr)
+	require.Same(t, failure, requestErr.Err, "net/http must see the original concrete transport error")
 
 	server := httptest.NewServer(http.NotFoundHandler())
 	defer server.Close()
@@ -209,10 +260,12 @@ type legacyTransport struct {
 	contractTransport
 	canceled chan *http.Request
 	stop     func()
+	onCancel func()
 }
 
 // CancelRequest records r and stops the transport.
 func (t *legacyTransport) CancelRequest(r *http.Request) {
+	t.onCancel()
 	select {
 	case t.canceled <- r:
 	default: // Only the first call matters.
@@ -232,30 +285,44 @@ func TestAlertTimeoutCancelsLegacyTransport(t *testing.T) {
 	for _, stage := range []string{"headers", "body"} {
 		t.Run(stage, func(t *testing.T) {
 			stopped, sent := make(chan struct{}), make(chan *http.Request, 1)
+			entered := make(chan struct{})
+			var canceledAtStage atomic.Bool
 			transport := &legacyTransport{canceled: make(chan *http.Request, 1),
-				stop: sync.OnceFunc(func() { close(stopped) })}
+				stop: sync.OnceFunc(func() { close(stopped) }),
+				onCancel: func() {
+					select {
+					case <-entered:
+						canceledAtStage.Store(true)
+					default:
+					}
+				},
+			}
 			defer transport.stop() // Also release the worker if the test fails.
 			failure := errors.New("the request was canceled")
 			transport.roundTrip = func(r *http.Request) (*http.Response, error) {
 				sent <- r
 				if stage == "headers" {
+					close(entered)
 					<-stopped
 					return nil, failure
 				}
 				body := readerFunc(func([]byte) (int, error) {
+					close(entered)
 					<-stopped
 					return 0, failure
 				})
 				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Request: r, Body: io.NopCloser(body)}, nil
 			}
 			alert, err := NewAlert(context.Background(), "http://fixture.invalid", WithAlertType("kind"), WithAlertToken("token"),
-				WithAlertHTTPClient(&http.Client{Transport: transport, Timeout: 50 * time.Millisecond}))
+				WithAlertHTTPClient(&http.Client{Transport: transport, Timeout: time.Second}))
 			require.NoError(t, err)
 			defer alert.Close()
 			require.NoError(t, alert.Send("message"))
+			awaitAlertStage(t, entered, "the legacy transport did not reach the target stage")
 			select {
 			case canceled := <-transport.canceled:
 				require.Same(t, <-sent, canceled)
+				require.True(t, canceledAtStage.Load(), "the original transport must be canceled in the intended stage")
 			case <-time.After(10 * time.Second):
 				t.Fatal("the transport's request was not canceled")
 			}
