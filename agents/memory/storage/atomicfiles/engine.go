@@ -45,9 +45,9 @@ func (e *Engine) Transaction(ctx context.Context, project, session string, fn fu
 	metadata, err := e.store.SnapshotAtomic(ctx, project, root)
 	if errors.Is(err, files.ErrAtomicUnsupported) {
 		if e.legacy != nil {
-			return e.legacy.Transaction(ctx, project, session, fn)
+			return errors.Wrap(e.legacy.Transaction(ctx, project, session, fn), "run legacy FileIO transaction")
 		}
-		return errors.Join(storage.ErrTransactionsUnsupported, err)
+		return errors.Join(errors.WithStack(storage.ErrTransactionsUnsupported), errors.Wrap(err, "probe atomic FileIO snapshot"))
 	}
 	if err != nil {
 		return errors.Wrap(err, "open physical FileIO snapshot")
@@ -66,7 +66,7 @@ func (e *Engine) Transaction(ctx context.Context, project, session string, fn fu
 	// The server isolates optional writes inside the same database transaction.
 	// Committing telemetry later could recreate files after a session deletion.
 	if err := fn(view); err != nil {
-		return err
+		return errors.Wrap(err, "run atomic FileIO transaction")
 	}
 	if err := ctx.Err(); err != nil {
 		return errors.Wrap(err, "finish FileIO transaction")

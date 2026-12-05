@@ -119,7 +119,7 @@ func sortJSONPath(path string, exts []string, recursive, dry, desc bool, indent 
 	if recursive {
 		err = filepath.WalkDir(path, func(p string, d os.DirEntry, err error) error {
 			if err != nil {
-				return err
+				return errors.Wrap(err, "walk JSON file input")
 			}
 			if isJSONCandidate(p, p, d, exts) {
 				files = append(files, p)

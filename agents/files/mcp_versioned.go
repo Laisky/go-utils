@@ -65,21 +65,16 @@ func (storage *MCPStorage) SupportsVersions(ctx context.Context, project string)
 func (storage *MCPStorage) ReadVersion(
 	ctx context.Context, project, path string, offset, length int64,
 ) (content, version string, err error) {
-	if err = validateFilePath(project, path); err != nil {
-		return "", "", err
-	}
 	var out struct {
 		Content string `json:"content"`
 		Version string `json:"version"`
 	}
-	err = storage.callWithRetry(ctx, "file_read", map[string]any{
-		mcpArgProject: project, mcpArgPath: path, mcpArgOffset: offset, mcpArgLength: length,
-	}, &out)
+	err = storage.readFile(ctx, project, path, offset, length, &out)
 	if hasToolCode(err, ErrorCodeNotFound) {
 		return "", "", nil
 	}
 	if err != nil {
-		return "", "", errors.Wrap(err, "call file_read")
+		return "", "", errors.Wrap(err, "read file version")
 	}
 	if out.Version == "" {
 		return "", "", errors.WithStack(ErrVersionMissing)
@@ -91,28 +86,14 @@ func (storage *MCPStorage) ReadVersion(
 func (storage *MCPStorage) StatVersion(
 	ctx context.Context, project, path string,
 ) (info FileInfo, version string, err error) {
-	if err = validateProject(project); err != nil {
-		return FileInfo{}, "", errors.Wrap(err, "validate project")
-	}
-	if err = validatePath(path, true); err != nil {
-		return FileInfo{}, "", errors.Wrap(err, "validate path")
-	}
 	var out struct {
-		Exists    bool   `json:"exists"`
-		Type      string `json:"type"`
-		Size      int64  `json:"size"`
-		UpdatedAt string `json:"updated_at"`
-		Version   string `json:"version"`
+		mcpStatResponse
+		Version string `json:"version"`
 	}
-	if err = storage.callWithRetry(ctx, "file_stat", map[string]any{
-		mcpArgProject: project, mcpArgPath: path,
-	}, &out); err != nil {
-		return FileInfo{}, "", errors.Wrap(err, "call file_stat")
+	if err = storage.statFile(ctx, project, path, &out); err != nil {
+		return FileInfo{}, "", errors.Wrap(err, "stat file version")
 	}
-	info = FileInfo{
-		Path: path, Exists: out.Exists, Type: FileType(strings.ToUpper(out.Type)),
-		SizeBytes: out.Size, UpdatedAt: out.UpdatedAt,
-	}
+	info = statFileInfo(path, out.mcpStatResponse)
 	if !info.Exists || info.Type != FileTypeFile {
 		return info, "", nil
 	}
@@ -128,7 +109,7 @@ func (storage *MCPStorage) WriteVersion(ctx context.Context,
 	project, path, content string, mode WriteMode, offset int64, version string,
 ) (newVersion string, err error) {
 	if err = validateFilePath(project, path); err != nil {
-		return "", err
+		return "", errors.Wrap(err, "validate versioned write target")
 	}
 	if err = validateWriteMode(mode); err != nil {
 		return "", errors.Wrap(err, "validate write mode")
@@ -160,7 +141,7 @@ func (storage *MCPStorage) WriteVersion(ctx context.Context,
 // DeleteVersion implements VersionedStorage.
 func (storage *MCPStorage) DeleteVersion(ctx context.Context, project, path, version string) error {
 	if err := validateFilePath(project, path); err != nil {
-		return err
+		return errors.Wrap(err, "validate versioned delete target")
 	}
 	if version == "" {
 		return errors.New("a version is required to delete a file")
@@ -197,13 +178,13 @@ func (storage *MCPStorage) callConditional(
 		known := errors.As(err, &toolErr)
 		if known && toolErr.Code != "" && !toolErr.IsRetryable() {
 			if undetermined {
-				return errors.Join(errors.WithStack(ErrOutcomeUnknown), err)
+				return errors.Join(errors.WithStack(ErrOutcomeUnknown), errors.Wrap(err, "call conditional tool"))
 			}
 			return errors.Wrap(err, "call tool")
 		}
 		undetermined = true
 		if !repeatable || !known || !toolErr.IsRetryable() || attempt == len(storage.retryDelays) {
-			return errors.Join(errors.WithStack(ErrOutcomeUnknown), err)
+			return errors.Join(errors.WithStack(ErrOutcomeUnknown), errors.Wrap(err, "call conditional tool"))
 		}
 		timer := time.NewTimer(storage.retryDelays[attempt])
 		select {
@@ -249,7 +230,7 @@ func (storage *MCPStorage) deleteLatest(ctx context.Context, project, path strin
 	info, version, err := storage.StatVersion(ctx, project, path)
 	switch {
 	case err != nil:
-		return err
+		return errors.Wrap(err, "read metadata before delete")
 	case !info.Exists:
 		return errors.WithStack(&ToolError{Code: ErrorCodeNotFound, Message: "path not found"})
 	case version != "":
@@ -268,7 +249,7 @@ func (storage *MCPStorage) deleteOnce(ctx context.Context, project, path, versio
 	var err error
 	for range maxUnconditionalAttempts {
 		if err = storage.DeleteVersion(ctx, project, path, version); !errors.Is(err, ErrOutcomeUnknown) {
-			return err
+			return errors.Wrap(err, "delete file version")
 		}
 		info, current, statErr := storage.StatVersion(ctx, project, path)
 		if statErr != nil {
@@ -278,10 +259,10 @@ func (storage *MCPStorage) deleteOnce(ctx context.Context, project, path, versio
 			return nil
 		}
 		if current != version {
-			return err
+			return errors.Wrap(err, "delete outcome unknown after file changed")
 		}
 	}
-	return err
+	return errors.Wrap(err, "delete outcome unknown after confirmation attempts")
 }
 
 // deleteTree removes each file below an implicit directory at most once, using
@@ -305,7 +286,7 @@ func (storage *MCPStorage) deleteTree(
 			}
 			handled, err := storage.deleteEntry(ctx, project, path, entry, deleted)
 			if err != nil {
-				return err
+				return errors.Wrap(err, "delete tree entry")
 			}
 			progress = progress || handled
 		}

@@ -1,12 +1,13 @@
 package algorithm
 
 import (
+	"cmp"
 	"container/heap"
 
 	"github.com/Laisky/go-utils/v7/common"
 )
 
-// PriorityQ is a generic priority queue.
+// PriorityQ is a generic priority queue ordered according to cmp.Less.
 // Do not use this structure directly, use `NewPriorityQ` instead.
 type PriorityQ[T common.Sortable] struct {
 	q *innerPriorityQ[T]
@@ -83,10 +84,11 @@ func (pq *innerPriorityQ[T]) Len() int { return len(pq.vals) }
 
 // Less compares two items in the heap.
 func (pq *innerPriorityQ[T]) Less(i, j int) bool {
+	a, b := pq.vals[i].GetVal(), pq.vals[j].GetVal()
 	if pq.order == common.SortOrderAsc {
-		return pq.vals[i].GetVal() < pq.vals[j].GetVal()
+		return cmp.Less(a, b)
 	}
-	return pq.vals[i].GetVal() > pq.vals[j].GetVal()
+	return cmp.Less(b, a)
 }
 
 // Swap exchanges two items in the heap.

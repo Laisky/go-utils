@@ -19,23 +19,17 @@ func (engine *StandardEngine) loadActiveFactsIndex(
 	ctx context.Context,
 	project, sessionID string,
 ) (ActiveFactsIndex, error) {
-	info, err := engine.storage.Stat(ctx, project, activeFactsIndexPath(sessionID))
+	body, _, err := engine.readStoredFile(ctx, project, activeFactsIndexPath(sessionID), "active facts index")
 	if err != nil {
-		return ActiveFactsIndex{}, errors.Wrap(err, "stat active facts index")
+		return ActiveFactsIndex{}, errors.Wrap(err, "load active facts index")
 	}
-	if info.Exists && info.Type == storageengine.FileTypeFile {
-		body, readErr := engine.storage.Read(ctx, project, activeFactsIndexPath(sessionID), 0, -1)
-		if readErr != nil {
-			return ActiveFactsIndex{}, errors.Wrap(readErr, "read active facts index")
-		}
-		if strings.TrimSpace(body) != "" {
-			var index ActiveFactsIndex
-			if unmarshalErr := json.Unmarshal([]byte(body), &index); unmarshalErr == nil {
-				if index.Facts == nil {
-					index.Facts = make(map[string]MemoryFact)
-				}
-				return index, nil
+	if strings.TrimSpace(body) != "" {
+		var index ActiveFactsIndex
+		if unmarshalErr := json.Unmarshal([]byte(body), &index); unmarshalErr == nil {
+			if index.Facts == nil {
+				index.Facts = make(map[string]MemoryFact)
 			}
+			return index, nil
 		}
 	}
 
@@ -115,23 +109,7 @@ func (engine *StandardEngine) writeActiveFactsIndex(
 		index.Facts = make(map[string]MemoryFact)
 	}
 	index.UpdatedAt = engine.conf.TimeNow().UTC().Format(time.RFC3339)
-	body, err := json.Marshal(index)
-	if err != nil {
-		return errors.Wrap(err, "marshal active facts index")
-	}
-
-	if err = engine.storage.Write(
-		ctx,
-		project,
-		activeFactsIndexPath(sessionID),
-		string(body),
-		storageengine.WriteModeTruncate,
-		0,
-	); err != nil {
-		return errors.Wrap(err, "write active facts index")
-	}
-
-	return nil
+	return engine.writeJSONFile(ctx, project, activeFactsIndexPath(sessionID), "active facts index", index)
 }
 
 // loadAllFacts loads every stored fact record across canonical and legacy paths.
@@ -156,17 +134,9 @@ func (engine *StandardEngine) loadAllFacts(ctx context.Context, project, session
 
 // loadWatermarks loads maintenance watermarks and returns an empty default when missing.
 func (engine *StandardEngine) loadWatermarks(ctx context.Context, project, sessionID string) (MemoryWatermarks, error) {
-	info, err := engine.storage.Stat(ctx, project, metaWatermarksPath(sessionID))
+	body, _, err := engine.readStoredFile(ctx, project, metaWatermarksPath(sessionID), "watermarks")
 	if err != nil {
-		return MemoryWatermarks{}, errors.Wrap(err, "stat watermarks")
-	}
-	if !info.Exists || info.Type != storageengine.FileTypeFile {
-		return MemoryWatermarks{}, nil
-	}
-
-	body, err := engine.storage.Read(ctx, project, metaWatermarksPath(sessionID), 0, -1)
-	if err != nil {
-		return MemoryWatermarks{}, errors.Wrap(err, "read watermarks")
+		return MemoryWatermarks{}, errors.Wrap(err, "load maintenance watermarks")
 	}
 	if strings.TrimSpace(body) == "" {
 		return MemoryWatermarks{}, nil
@@ -189,38 +159,14 @@ func (engine *StandardEngine) writeWatermarks(
 	watermarks MemoryWatermarks,
 ) error {
 	watermarks.UpdatedAt = engine.conf.TimeNow().UTC().Format(time.RFC3339)
-	body, err := json.Marshal(watermarks)
-	if err != nil {
-		return errors.Wrap(err, "marshal watermarks")
-	}
-
-	if err = engine.storage.Write(
-		ctx,
-		project,
-		metaWatermarksPath(sessionID),
-		string(body),
-		storageengine.WriteModeTruncate,
-		0,
-	); err != nil {
-		return errors.Wrap(err, "write watermarks")
-	}
-
-	return nil
+	return engine.writeJSONFile(ctx, project, metaWatermarksPath(sessionID), "watermarks", watermarks)
 }
 
 // loadMetrics loads V2 memory metrics and returns zero values when missing.
 func (engine *StandardEngine) loadMetrics(ctx context.Context, project, sessionID string) (MemoryMetrics, error) {
-	info, err := engine.storage.Stat(ctx, project, metaMetricsPath(sessionID))
+	body, _, err := engine.readStoredFile(ctx, project, metaMetricsPath(sessionID), "metrics")
 	if err != nil {
-		return MemoryMetrics{}, errors.Wrap(err, "stat metrics")
-	}
-	if !info.Exists || info.Type != storageengine.FileTypeFile {
-		return MemoryMetrics{}, nil
-	}
-
-	body, err := engine.storage.Read(ctx, project, metaMetricsPath(sessionID), 0, -1)
-	if err != nil {
-		return MemoryMetrics{}, errors.Wrap(err, "read metrics")
+		return MemoryMetrics{}, errors.Wrap(err, "load memory metrics")
 	}
 	if strings.TrimSpace(body) == "" {
 		return MemoryMetrics{}, nil
@@ -241,23 +187,7 @@ func (engine *StandardEngine) writeMetrics(
 	metrics MemoryMetrics,
 ) error {
 	metrics.UpdatedAt = engine.conf.TimeNow().UTC().Format(time.RFC3339)
-	body, err := json.Marshal(metrics)
-	if err != nil {
-		return errors.Wrap(err, "marshal metrics")
-	}
-
-	if err = engine.storage.Write(
-		ctx,
-		project,
-		metaMetricsPath(sessionID),
-		string(body),
-		storageengine.WriteModeTruncate,
-		0,
-	); err != nil {
-		return errors.Wrap(err, "write metrics")
-	}
-
-	return nil
+	return engine.writeJSONFile(ctx, project, metaMetricsPath(sessionID), "metrics", metrics)
 }
 
 // recordMetrics stages telemetry that commits with the active transaction, or
@@ -316,16 +246,9 @@ func (engine *StandardEngine) loadInsights(ctx context.Context, project, session
 
 	insights := make([]InsightRecord, 0, len(fileInfos)*4)
 	for _, info := range fileInfos {
-		records, readErr := engine.loadJSONL(ctx, project, info.Path)
-		if readErr != nil {
-			return nil, errors.Wrapf(readErr, "load insight file %s", info.Path)
-		}
-		for _, line := range records {
-			var insight InsightRecord
-			if unmarshalErr := json.Unmarshal([]byte(line), &insight); unmarshalErr != nil {
-				continue
-			}
-			insights = append(insights, insight)
+		insights, err = loadJSONLRecords(ctx, engine, project, info.Path, insights)
+		if err != nil {
+			return nil, errors.Wrapf(err, "load insight file %s", info.Path)
 		}
 	}
 

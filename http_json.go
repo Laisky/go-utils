@@ -316,7 +316,7 @@ func checkRespErr(maxErrBodyBytes int64) func(c *chaining.Chain) (any, error) {
 
 		resp, ok := c.GetVal().(*http.Response)
 		if !ok {
-			return nil, errors.Join(upErr, errors.Errorf("got invalid response type `%T`", c.GetVal()))
+			return nil, errors.Join(errors.Wrap(upErr, "check upstream response"), errors.Errorf("got invalid response type `%T`", c.GetVal()))
 		}
 
 		defer func() { _ = resp.Body.Close() }()

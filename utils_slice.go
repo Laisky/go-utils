@@ -63,13 +63,14 @@ func ConvertMap2StringKey(inputMap any) map[string]any {
 		return nil
 	}
 
-	m2 := map[string]any{}
-	ks := v.MapKeys()
-	for _, k := range ks {
+	m2 := make(map[string]any, v.Len())
+	entries := v.MapRange()
+	for entries.Next() {
+		k := entries.Key()
 		if k.Kind() == reflect.Interface {
-			m2[k.Elem().String()] = v.MapIndex(k).Interface()
+			m2[k.Elem().String()] = entries.Value().Interface()
 		} else {
-			m2[fmt.Sprint(k)] = v.MapIndex(k).Interface()
+			m2[fmt.Sprint(k)] = entries.Value().Interface()
 		}
 	}
 
@@ -78,52 +79,36 @@ func ConvertMap2StringKey(inputMap any) map[string]any {
 
 // ReverseSlice reverse slice
 func ReverseSlice[T any](s []T) {
-	for i := len(s)/2 - 1; i >= 0; i-- {
-		opp := len(s) - 1 - i
-		s[i], s[opp] = s[opp], s[i]
-	}
+	slices.Reverse(s)
 }
 
 // RemoveEmptyVal remove empty value in map
 func RemoveEmptyVal(m map[string]any) map[string]any {
 	for k, v := range m {
-		if v == nil || reflect.ValueOf(v).IsZero() {
+		value := reflect.ValueOf(v)
+		if !value.IsValid() || value.IsZero() {
 			delete(m, k)
 			continue
 		}
 
-		switch reflect.TypeOf(v).Kind() {
+		switch value.Kind() {
 		case reflect.Map:
-			if v == nil || reflect.ValueOf(v).Len() == 0 {
-				delete(m, k)
-				continue
+			if nested, ok := v.(map[string]any); ok {
+				RemoveEmptyVal(nested)
 			}
-
-			switch v := v.(type) {
-			case map[string]any:
-				v = RemoveEmptyVal(v)
-				if len(v) == 0 {
-					delete(m, k)
-					continue
-				}
-				m[k] = v
-			default:
-				continue
-			}
+			fallthrough
 		case reflect.Slice, reflect.Array:
-			if v == nil || reflect.ValueOf(v).Len() == 0 {
+			if value.Len() == 0 {
 				delete(m, k)
-				continue
 			}
-		default:
-			continue
 		}
 	}
 
 	return m
 }
 
-// CombineSortedChain return the intersection of multiple sorted chans
+// CombineSortedChain merges input channels sorted according to cmp.Less in the
+// requested direction, retaining duplicate values.
 func CombineSortedChain[T Sortable](sortOrder common.SortOrder, chans ...chan T) (result chan T, err error) {
 	if len(chans) == 0 {
 		return nil, errors.New("chans cannot be empty")
@@ -131,64 +116,25 @@ func CombineSortedChain[T Sortable](sortOrder common.SortOrder, chans ...chan T)
 		return chans[0], nil
 	}
 
-	heap := algorithm.NewPriorityQ[T](sortOrder)
-
-	activeChans := make(map[int]chan T, len(chans))
-	for i, ch := range chans {
-		activeChans[i] = ch
-	}
-
+	inputs := slices.Clone(chans)
 	result = make(chan T)
 	go func() {
 		defer close(result)
-
-		for idx, c := range activeChans {
-			v, ok := <-c
-			if !ok {
-				continue
+		heap := algorithm.NewPriorityQ[T](sortOrder)
+		for _, ch := range inputs {
+			if v, ok := <-ch; ok {
+				heap.Push(&algorithm.PriorityItem[T]{Val: v, Name: ch})
 			}
-
-			heap.Push(algorithm.PriorityItem[T]{
-				Val:  v,
-				Name: idx,
-			})
 		}
 
-		for {
-			if heap.Len() == 0 {
-				return
+		for heap.Len() > 0 {
+			item := heap.Pop().(*algorithm.PriorityItem[T]) //nolint:forcetypeassert // this queue only holds stream heads
+			result <- item.Val
+			ch := item.Name.(chan T) //nolint:forcetypeassert // each head holds its input channel
+			if v, ok := <-ch; ok {
+				item.Val = v
+				heap.Push(item)
 			}
-
-			it := heap.Pop()
-			result <- it.GetVal()
-
-			idx := it.(algorithm.PriorityItem[T]).Name.(int) //nolint:forcetypeassert // panic
-			ch, ok := activeChans[idx]
-			if !ok { // this chan is already exhausted and removed
-				continue
-			}
-
-			v, ok := <-ch
-			if !ok { // this chan is exhausted
-				delete(activeChans, idx)
-
-				// there is no active chans
-				if len(activeChans) == 0 {
-					for i := 0; i < heap.Len(); i++ {
-						it := heap.Pop()
-						result <- it.GetVal()
-					}
-
-					return
-				}
-
-				continue
-			}
-
-			heap.Push(algorithm.PriorityItem[T]{
-				Val:  v,
-				Name: idx,
-			})
 		}
 	}()
 

@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -9,6 +10,16 @@ import (
 
 	"github.com/Laisky/go-utils/v7/agents/files"
 )
+
+// TestDecodeDocumentErrorContext preserves both the stored-data classification and JSON cause.
+func TestDecodeDocumentErrorContext(t *testing.T) {
+	var document MemoryMeta
+	err := decodeDocument(`{"version":x}`, &document)
+	require.ErrorIs(t, err, errDamagedDocument)
+	var syntaxErr *json.SyntaxError
+	require.ErrorAs(t, err, &syntaxErr)
+	require.ErrorContains(t, err, "decode stored JSON:")
+}
 
 // TestAppendAndLoadJSONLHelpers verifies append/load helpers and fallback loading behavior.
 func TestAppendAndLoadJSONLHelpers(t *testing.T) {
@@ -46,6 +57,35 @@ func TestAppendAndLoadJSONLHelpers(t *testing.T) {
 	fallbackEvents, err := engine.loadContextEventsWithFallback(context.Background(), "demo", "fallback")
 	require.NoError(t, err)
 	require.Len(t, fallbackEvents, 1)
+}
+
+// TestStoredJSONLRecordsKeepOrder checks typed reads across damaged lines and legacy whitespace.
+func TestStoredJSONLRecordsKeepOrder(t *testing.T) {
+	ctx := t.Context()
+	stored := newMemoryStorageMock()
+	engine, err := NewEngine(stored, Config{})
+	require.NoError(t, err)
+
+	const filePath = "/memory/x/shard.jsonl"
+	const input = " \n  {\"id\":\"first\"} \r\n{broken}\n\t\n{\"id\":\"second\"}"
+	require.NoError(t, stored.Write(ctx, "demo", filePath, input, files.WriteModeTruncate, 0))
+
+	events, err := engine.loadContextEvents(ctx, "demo", filePath)
+	require.NoError(t, err)
+	require.Equal(t, []LogEvent{{ID: "first"}, {ID: "second"}}, events)
+
+	facts, err := engine.loadFactsFromFile(ctx, "demo", filePath)
+	require.NoError(t, err)
+	require.Equal(t, []MemoryFact{{ID: "first"}, {ID: "second"}}, facts)
+
+	body, err := stored.Read(ctx, "demo", filePath, 0, -1)
+	require.NoError(t, err)
+	require.Equal(t, input, body)
+
+	events, err = engine.loadContextEvents(ctx, "demo", filePath+".missing")
+	require.NoError(t, err)
+	require.NotNil(t, events)
+	require.Empty(t, events)
 }
 
 // TestLoadRecallFactsFallback verifies recall fallback to legacy facts and recall limiting.

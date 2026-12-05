@@ -220,7 +220,7 @@ func MockStdout() (recoverFn func(), stdout *os.File, err error) {
 	os.Stdout = fp
 
 	return func() {
-		defer LogErr(func() error { return os.RemoveAll(dir) }, glog.Shared)
+		defer LogErr(func() error { return errors.Wrap(os.RemoveAll(dir), "remove stdout fixture directory") }, glog.Shared)
 		os.Stdout = old
 	}, fp, nil
 }

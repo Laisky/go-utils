@@ -47,7 +47,7 @@ func (engine *StandardEngine) extractTurnFacts(
 		}
 		if contains(meta.ProcessedTurnIDs, in.TurnID) {
 			snapshot = true
-			return errSnapshotTaken
+			return errors.WithStack(errSnapshotTaken)
 		}
 		items, _, err := bound.resolvePersistInputItems(ctx, in, conversation)
 		if err != nil {
@@ -67,7 +67,7 @@ func (engine *StandardEngine) extractTurnFacts(
 			input.ExistingFacts = append(input.ExistingFacts, fact)
 		}
 		snapshot = true
-		return errSnapshotTaken
+		return errors.WithStack(errSnapshotTaken)
 	})
 	if extraction == nil || !snapshot {
 		return nil, err

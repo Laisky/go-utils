@@ -147,7 +147,7 @@ func SetStructFieldsBySlice(structs, vals any) (err error) {
 		}
 	}
 
-	return
+	return nil
 }
 
 // IsPtr check if t is pointer

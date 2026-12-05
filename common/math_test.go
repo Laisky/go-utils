@@ -1,12 +1,25 @@
 package common
 
 import (
+	"crypto/sha256"
 	"fmt"
+	"io"
 	"math"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
+
+// TestNumber2RomanFrozenV7 verifies every supported value against the original Unicode encoding.
+func TestNumber2RomanFrozenV7(t *testing.T) {
+	const original = "d1eb724618a23179f88012d9c9b570aede9e4d06b4f30912e0f9f46f3e49d72a"
+	digest := sha256.New()
+	for n := 1; n <= 3999; n++ {
+		_, err := io.WriteString(digest, Number2Roman(n)+"\n")
+		require.NoError(t, err)
+	}
+	require.Equal(t, original, fmt.Sprintf("%x", digest.Sum(nil)))
+}
 
 // TestAbsInt64 verifies that AbsInt64 returns the magnitude of zero, plus or minus one, and values
 // near the int64 limits, saturating math.MinInt64 to math.MaxInt64 instead of overflowing the way

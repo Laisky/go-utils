@@ -434,7 +434,8 @@ func (engine *Engine) resolve(
 			return control{}, "", true, nil
 		case live != held.version:
 			if current.Commits-held.control.Commits > completedWindow {
-				return control{}, "", false, errors.Join(errors.WithStack(files.ErrOutcomeUnknown), cause)
+				return control{}, "", false, errors.Join(errors.WithStack(files.ErrOutcomeUnknown),
+					errors.Wrap(cause, "resolve memory commit after the retained window"))
 			}
 			// The session moved on without this transaction, and its request can no
 			// longer succeed, so the cause's own unknown result is resolved.
@@ -448,7 +449,8 @@ func (engine *Engine) resolve(
 			return control{}, "", false, errors.New("memory transaction was not committed: " + cause.Error())
 		}
 	}
-	return control{}, "", false, errors.Join(errors.WithStack(files.ErrOutcomeUnknown), cause, lastErr)
+	return control{}, "", false, errors.Join(errors.WithStack(files.ErrOutcomeUnknown),
+		errors.Wrap(cause, "commit memory transaction"), errors.Wrap(lastErr, "resolve memory transaction"))
 }
 
 // unchangedFor reports whether this process has seen version, without any change,
@@ -493,9 +495,9 @@ func isRefused(err error) bool {
 // leaseLost classifies a definite version conflict as a lost lease.
 func leaseLost(err error) error {
 	if errors.Is(err, files.ErrVersionConflict) {
-		return errors.Join(errors.WithStack(ErrLeaseLost), err)
+		return errors.Join(errors.WithStack(ErrLeaseLost), errors.Wrap(err, "update memory lease"))
 	}
-	return err
+	return errors.Wrap(err, "update memory lease")
 }
 
 // detach returns a context for work that may outlive ctx. It ends after

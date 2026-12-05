@@ -170,7 +170,7 @@ func (engine *Engine) handleListWalkEntry(
 	})
 	if len(*entries) >= limit {
 		*hasMore = true
-		return errWalkStop
+		return errors.WithStack(errWalkStop)
 	}
 
 	return nil

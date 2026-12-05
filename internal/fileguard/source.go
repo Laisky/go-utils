@@ -32,7 +32,8 @@ func OpenRoot(name string) (*os.Root, error) {
 	actual, err := root.Stat(".")
 	if err != nil || !os.SameFile(expected, actual) {
 		closeErr := root.Close()
-		return nil, errors.Join(errors.New("source directory changed while opening"), err, closeErr)
+		return nil, errors.Join(errors.New("source directory changed while opening"),
+			errors.Wrap(err, "stat opened directory"), errors.Wrap(closeErr, "close opened directory"))
 	}
 	return root, nil
 }
@@ -51,7 +52,8 @@ func OpenDirectory(root *os.Root, name string, expected os.FileInfo) (*os.Root, 
 	actual, err := child.Stat(".")
 	if err != nil || !os.SameFile(expected, actual) {
 		closeErr := child.Close()
-		return nil, errors.Join(errors.New("source directory changed while opening"), err, closeErr)
+		return nil, errors.Join(errors.New("source directory changed while opening"),
+			errors.Wrap(err, "stat rooted directory"), errors.Wrap(closeErr, "close rooted directory"))
 	}
 	return child, nil
 }
@@ -74,7 +76,8 @@ func OpenRegular(root *os.Root, name string, expected os.FileInfo) (*os.File, er
 	actual, err := f.Stat()
 	if err != nil || !actual.Mode().IsRegular() || !os.SameFile(expected, actual) {
 		closeErr := f.Close()
-		return nil, errors.Join(errors.New("source file changed while opening"), err, closeErr)
+		return nil, errors.Join(errors.New("source file changed while opening"),
+			errors.Wrap(err, "stat opened file"), errors.Wrap(closeErr, "close opened file"))
 	}
 	return f, nil
 }

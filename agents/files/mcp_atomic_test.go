@@ -58,6 +58,10 @@ func TestAtomicBatchAcknowledgement(t *testing.T) {
 				require.True(t, hasToolCode(err, ErrorCodeQuotaExceeded))
 				require.NotErrorIs(t, err, ErrOutcomeUnknown)
 			}
+			if test.expected != nil {
+				require.ErrorContains(t, err, "call file_commit_atomic:")
+				require.ErrorIs(t, err, test.responses[len(test.responses)-1])
+			}
 			require.Equal(t, len(test.responses), i)
 		})
 	}

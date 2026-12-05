@@ -37,9 +37,16 @@ func (engine *StandardEngine) appendJSONL(ctx context.Context, project, filePath
 func (engine *StandardEngine) readJSONL(
 	ctx context.Context, project, filePath string,
 ) (body string, exists bool, err error) {
+	return engine.readStoredFile(ctx, project, filePath, "file")
+}
+
+// readStoredFile reads an existing regular file and labels storage errors.
+func (engine *StandardEngine) readStoredFile(
+	ctx context.Context, project, filePath, label string,
+) (body string, exists bool, err error) {
 	info, err := engine.storage.Stat(ctx, project, filePath)
 	if err != nil {
-		return "", false, errors.Wrap(err, "stat file")
+		return "", false, errors.Wrap(err, "stat "+label)
 	}
 	if !info.Exists || info.Type != storageengine.FileTypeFile {
 		return "", false, nil
@@ -47,7 +54,7 @@ func (engine *StandardEngine) readJSONL(
 
 	body, err = engine.storage.Read(ctx, project, filePath, 0, -1)
 	if err != nil {
-		return "", false, errors.Wrap(err, "read file")
+		return "", false, errors.Wrap(err, "read "+label)
 	}
 
 	return body, true, nil
@@ -59,7 +66,7 @@ func (engine *StandardEngine) readJSONL(
 func (engine *StandardEngine) loadJSONL(ctx context.Context, project, filePath string) ([]string, error) {
 	body, exists, err := engine.readJSONL(ctx, project, filePath)
 	if err != nil || !exists {
-		return nil, err
+		return nil, errors.Wrap(err, "load jsonl lines")
 	}
 
 	return parseJSONLLines(body), nil
@@ -67,21 +74,8 @@ func (engine *StandardEngine) loadJSONL(ctx context.Context, project, filePath s
 
 // loadContextEvents decodes context events from a file path and returns parsed events.
 func (engine *StandardEngine) loadContextEvents(ctx context.Context, project, filePath string) ([]LogEvent, error) {
-	records, err := engine.loadJSONL(ctx, project, filePath)
-	if err != nil {
-		return nil, errors.Wrap(err, "load jsonl")
-	}
-
-	events := make([]LogEvent, 0, len(records))
-	for _, line := range records {
-		var event LogEvent
-		if err = json.Unmarshal([]byte(line), &event); err != nil {
-			continue
-		}
-		events = append(events, event)
-	}
-
-	return events, nil
+	events, err := loadJSONLRecords[LogEvent](ctx, engine, project, filePath, nil)
+	return events, errors.Wrap(err, "load jsonl")
 }
 
 // loadContextEventsWithFallback loads canonical runtime context first.
@@ -107,21 +101,36 @@ func (engine *StandardEngine) loadContextEventsWithFallback(
 
 // loadFactsFromFile decodes memory facts from a file path and returns parsed facts.
 func (engine *StandardEngine) loadFactsFromFile(ctx context.Context, project, filePath string) ([]MemoryFact, error) {
-	records, err := engine.loadJSONL(ctx, project, filePath)
-	if err != nil {
-		return nil, errors.Wrap(err, "load facts jsonl")
-	}
+	facts, err := loadJSONLRecords[MemoryFact](ctx, engine, project, filePath, nil)
+	return facts, errors.Wrap(err, "load facts jsonl")
+}
 
-	facts := make([]MemoryFact, 0, len(records))
-	for _, line := range records {
-		var fact MemoryFact
-		if err = json.Unmarshal([]byte(line), &fact); err != nil {
+// loadJSONLRecords appends decodable records in file order without rewriting the source.
+func loadJSONLRecords[T any](
+	ctx context.Context, engine *StandardEngine, project, filePath string, dst []T,
+) ([]T, error) {
+	body, _, err := engine.readJSONL(ctx, project, filePath)
+	if err != nil {
+		return nil, errors.Wrap(err, "load jsonl records")
+	}
+	if dst == nil {
+		if body == "" {
+			return []T{}, nil
+		}
+		// Bound speculative allocation for files with mostly blank or invalid lines.
+		dst = make([]T, 0, min(strings.Count(body, "\n")+1, 64))
+	}
+	for line := range strings.SplitSeq(body, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
 			continue
 		}
-		facts = append(facts, fact)
+		var record T
+		if err = json.Unmarshal([]byte(line), &record); err == nil {
+			dst = append(dst, record)
+		}
 	}
-
-	return facts, nil
+	return dst, nil
 }
 
 // loadRecallFacts loads active facts and ranks them for recall relevance.
@@ -256,7 +265,7 @@ func (engine *StandardEngine) listFiles(
 ) ([]storageengine.FileInfo, error) {
 	entries, err := engine.listEntries(ctx, project, root, 16, 4096)
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "list memory files")
 	}
 
 	filtered := make([]storageengine.FileInfo, 0, len(entries))
@@ -286,7 +295,7 @@ var errDamagedDocument = errors.New("memory document is damaged")
 // document behind a complete one.
 func decodeDocument(body string, out any) error {
 	if err := json.NewDecoder(strings.NewReader(body)).Decode(out); err != nil {
-		return errors.Join(errors.WithStack(errDamagedDocument), err)
+		return errors.Join(errors.WithStack(errDamagedDocument), errors.Wrap(err, "decode stored JSON"))
 	}
 	return nil
 }
@@ -330,17 +339,9 @@ func (engine *StandardEngine) loadMeta(ctx context.Context, project, sessionID s
 
 // loadMetaFile loads metadata from one file path and returns default empty metadata when file is missing.
 func (engine *StandardEngine) loadMetaFile(ctx context.Context, project, filePath string) (MemoryMeta, error) {
-	info, err := engine.storage.Stat(ctx, project, filePath)
+	body, _, err := engine.readStoredFile(ctx, project, filePath, "meta file")
 	if err != nil {
-		return MemoryMeta{}, errors.Wrap(err, "stat meta file")
-	}
-	if !info.Exists || info.Type != storageengine.FileTypeFile {
-		return MemoryMeta{Version: 1}, nil
-	}
-
-	body, err := engine.storage.Read(ctx, project, filePath, 0, -1)
-	if err != nil {
-		return MemoryMeta{}, errors.Wrap(err, "read meta file")
+		return MemoryMeta{}, errors.Wrap(err, "load memory metadata")
 	}
 	if strings.TrimSpace(body) == "" {
 		return MemoryMeta{Version: 1}, nil
@@ -421,92 +422,50 @@ func (engine *StandardEngine) ensureSessionScaffold(ctx context.Context, project
 	return nil
 }
 
-// ensurePolicy writes default policy file when it does not already exist.
+// ensurePolicy writes the default policy file when it does not already exist.
 func (engine *StandardEngine) ensurePolicy(ctx context.Context, project, sessionID string) error {
-	policyPath := metaPolicyPath(sessionID)
-	info, err := engine.storage.Stat(ctx, project, policyPath)
-	if err != nil {
-		return errors.Wrap(err, "stat policy")
-	}
-	if info.Exists && info.Type == storageengine.FileTypeFile {
-		return nil
-	}
-
-	body, err := json.Marshal(defaultMemoryPolicy(engine.conf))
-	if err != nil {
-		return errors.Wrap(err, "marshal policy")
-	}
-	if err = engine.storage.Write(
-		ctx,
-		project,
-		policyPath,
-		string(body),
-		storageengine.WriteModeTruncate,
-		0,
-	); err != nil {
-		return errors.Wrap(err, "write policy")
-	}
-
-	return nil
+	return engine.ensureJSONFile(ctx, project, metaPolicyPath(sessionID), "policy", func() any {
+		return defaultMemoryPolicy(engine.conf)
+	})
 }
 
-// ensureWatermarks writes default watermarks file when it does not already exist.
+// ensureWatermarks writes default watermarks when the file does not already exist.
 func (engine *StandardEngine) ensureWatermarks(ctx context.Context, project, sessionID string) error {
-	watermarkPath := metaWatermarksPath(sessionID)
-	info, err := engine.storage.Stat(ctx, project, watermarkPath)
-	if err != nil {
-		return errors.Wrap(err, "stat watermarks")
-	}
-	if info.Exists && info.Type == storageengine.FileTypeFile {
-		return nil
-	}
-
-	body, err := json.Marshal(MemoryWatermarks{UpdatedAt: engine.conf.TimeNow().UTC().Format(time.RFC3339)})
-	if err != nil {
-		return errors.Wrap(err, "marshal watermarks")
-	}
-
-	if err = engine.storage.Write(
-		ctx,
-		project,
-		watermarkPath,
-		string(body),
-		storageengine.WriteModeTruncate,
-		0,
-	); err != nil {
-		return errors.Wrap(err, "write watermarks")
-	}
-
-	return nil
+	return engine.ensureJSONFile(ctx, project, metaWatermarksPath(sessionID), "watermarks", func() any {
+		return MemoryWatermarks{UpdatedAt: engine.conf.TimeNow().UTC().Format(time.RFC3339)}
+	})
 }
 
-// ensureMetrics writes a default metrics file when it does not already exist.
+// ensureMetrics writes default metrics when the file does not already exist.
 func (engine *StandardEngine) ensureMetrics(ctx context.Context, project, sessionID string) error {
-	metricsPath := metaMetricsPath(sessionID)
-	info, err := engine.storage.Stat(ctx, project, metricsPath)
+	return engine.ensureJSONFile(ctx, project, metaMetricsPath(sessionID), "metrics", func() any {
+		return MemoryMetrics{UpdatedAt: engine.conf.TimeNow().UTC().Format(time.RFC3339)}
+	})
+}
+
+// ensureJSONFile writes the lazily computed default only if no regular file exists.
+func (engine *StandardEngine) ensureJSONFile(
+	ctx context.Context, project, filePath, label string, defaultValue func() any,
+) error {
+	info, err := engine.storage.Stat(ctx, project, filePath)
 	if err != nil {
-		return errors.Wrap(err, "stat metrics")
+		return errors.Wrap(err, "stat "+label)
 	}
 	if info.Exists && info.Type == storageengine.FileTypeFile {
 		return nil
 	}
+	return engine.writeJSONFile(ctx, project, filePath, label, defaultValue())
+}
 
-	body, err := json.Marshal(MemoryMetrics{UpdatedAt: engine.conf.TimeNow().UTC().Format(time.RFC3339)})
+// writeJSONFile marshals a document and atomically replaces it when called in a transaction.
+func (engine *StandardEngine) writeJSONFile(ctx context.Context, project, filePath, label string, doc any) error {
+	body, err := json.Marshal(doc)
 	if err != nil {
-		return errors.Wrap(err, "marshal metrics")
+		return errors.Wrap(err, "marshal "+label)
 	}
-
-	if err = engine.storage.Write(
-		ctx,
-		project,
-		metricsPath,
-		string(body),
-		storageengine.WriteModeTruncate,
-		0,
-	); err != nil {
-		return errors.Wrap(err, "write metrics")
+	if err = engine.storage.Write(ctx, project, filePath, string(body), storageengine.WriteModeTruncate, 0); err != nil {
+		return errors.Wrap(err, "write "+label)
 	}
-
 	return nil
 }
 

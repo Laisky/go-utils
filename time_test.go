@@ -2,6 +2,7 @@ package utils
 
 import (
 	"context"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -10,6 +11,26 @@ import (
 
 	"github.com/Laisky/go-utils/v7/log"
 )
+
+// TestHexTimeParseErrorsCarryContext checks operation metadata and intact strconv error types.
+func TestHexTimeParseErrorsCarryContext(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		parse func(string) (time.Time, error)
+	}{
+		{"parse hexadecimal unix timestamp", ParseHex2UTC},
+		{"parse hexadecimal unix nanoseconds", ParseHexNano2UTC},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			value, err := tc.parse("not-a-number")
+			require.True(t, value.IsZero())
+			require.ErrorIs(t, err, strconv.ErrSyntax)
+			var cause *strconv.NumError
+			require.ErrorAs(t, err, &cause)
+			require.ErrorContains(t, err, tc.name+":")
+		})
+	}
+}
 
 // TestTimeZone verifies that a time parsed with a +10:00 offset reports a zero offset in TimeZoneUTC and a +08:00
 // offset in both TimeZoneShanghai and the location loaded from "Asia/Shanghai".

@@ -143,10 +143,10 @@ func (engine *Engine) lockFile(ctx context.Context, held *scope, name string, ex
 		}
 		locked, lockErr := engine.tryLock(file, exclusive)
 		if errors.Is(lockErr, stdErrors.ErrUnsupported) {
-			return errors.Join(errors.WithStack(errLocksUnsupported), lockErr)
+			return errors.Join(errors.WithStack(errLocksUnsupported), errors.Wrap(lockErr, "try memory lock"))
 		}
 		if lockErr != nil {
-			return lockErr
+			return errors.Wrap(lockErr, "try memory lock")
 		}
 		if locked {
 			return nil
