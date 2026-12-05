@@ -42,7 +42,8 @@ to the application. Existing payload, header-copy and deadline behavior is uncha
 For production receivers that accept HTTPS directly, use
 `NewPusherHTTPSOnlySender(client, endpoint, headers)` instead and handle its
 configuration error before passing it to `WithPusherSender`. It rejects non-HTTPS
-endpoints and URL user information before sending anything. Use the final
+endpoints, URL user information, and numeric ports outside 0–65535 before
+sending anything. Omit the port to use the HTTPS default. Use the final
 receiver URL regardless of redirect policy on the original client. Redirects are
 not followed, and a non-200 response still fails delivery.
 

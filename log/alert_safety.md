@@ -48,7 +48,8 @@ handling, or buffering inside a custom transport.
 The default still supports HTTP and caller-selected redirect handling, including
 local receivers. For production receivers that accept HTTPS directly, add
 `WithAlertHTTPSOnly()` to `NewAlert`. This rejects endpoints without an absolute
-HTTPS URL or containing URL user information at construction. Use the final
+HTTPS URL, with URL user information, or with a numeric port outside 0–65535
+at construction. Omit the port to use the HTTPS default. Use the final
 receiver URL: redirect responses do not trigger another request and are treated
 as failed deliveries. Existing alert admission and diagnostic behavior stays the
 same.

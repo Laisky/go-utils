@@ -40,6 +40,45 @@ func TestHTTPSOnlyEndpoints(t *testing.T) {
 		require.NoError(t, err)
 		require.Zero(t, p.httpcli.Timeout)
 	}
+
+	for _, tc := range []struct {
+		name, endpoint string
+		valid          bool
+	}{
+		{"above range", "https://example.invalid:65536/logs", false},
+		{"above range IPv6", "https://[::1]:65536/logs", false},
+		{"overflow", "https://example.invalid:18446744073709551616/logs", false},
+		{"maximum", "https://example.invalid:65535/logs", true},
+		{"zero port", "https://example.invalid:0/logs", true},
+		{"leading zeros", "https://example.invalid:00443/logs", true},
+		{"IPv6 default port", "https://[::1]/logs", true},
+	} {
+		t.Run(tc.name+"/Alert", func(t *testing.T) {
+			a, err := NewAlert(t.Context(), tc.endpoint, WithAlertHTTPSOnly())
+			if a != nil {
+				t.Cleanup(a.Close)
+			}
+			if tc.valid {
+				require.NoError(t, err)
+				require.NotNil(t, a)
+				return
+			}
+			require.Error(t, err)
+			require.Nil(t, a)
+			require.NotContains(t, err.Error(), tc.endpoint)
+		})
+		t.Run(tc.name+"/Pusher", func(t *testing.T) {
+			p, err := NewPusherHTTPSOnlySender(nil, tc.endpoint, nil)
+			if tc.valid {
+				require.NoError(t, err)
+				require.NotNil(t, p)
+				return
+			}
+			require.Error(t, err)
+			require.Nil(t, p)
+			require.NotContains(t, err.Error(), tc.endpoint)
+		})
+	}
 }
 
 // TestHTTPSOnlyClientPolicy verifies redirect decisions without following a redirect.
