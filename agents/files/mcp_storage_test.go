@@ -2,12 +2,59 @@ package files
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/Laisky/errors/v2"
 	"github.com/stretchr/testify/require"
 )
+
+// TestMCPSharedReadMetadata verifies ordinary and versioned response policies over identical tool calls.
+func TestMCPSharedReadMetadata(t *testing.T) {
+	version := `"revision-1"`
+	caller := newMockToolCaller(func(name string, _ map[string]any, out any) error {
+		if name == "file_read" {
+			return json.Unmarshal([]byte(`{"content":"hello","version":`+version+`}`), out)
+		}
+		return json.Unmarshal([]byte(`{"exists":true,"type":"file","size":5,"version":`+version+`}`), out)
+	})
+	storage, err := NewMCPStorage(MCPStorageConfig{Caller: caller})
+	require.NoError(t, err)
+	ctx := t.Context()
+	plain, err := storage.Read(ctx, "demo", "/hello.txt", 0, 5)
+	require.NoError(t, err)
+	read, rev, err := storage.ReadVersion(ctx, "demo", "/hello.txt", 0, 5)
+	require.NoError(t, err)
+	require.Equal(t, "hello", plain)
+	require.Equal(t, plain, read)
+	require.Equal(t, "revision-1", rev)
+	plainInfo, err := storage.Stat(ctx, "demo", "/hello.txt")
+	require.NoError(t, err)
+	info, rev, err := storage.StatVersion(ctx, "demo", "/hello.txt")
+	require.NoError(t, err)
+	require.Equal(t, FileInfo{Path: "/hello.txt", Exists: true, Type: FileTypeFile, SizeBytes: 5}, info)
+	require.Equal(t, plainInfo, info)
+	require.Equal(t, "revision-1", rev)
+	require.Equal(t, caller.calls[0], caller.calls[1])
+	require.Equal(t, caller.calls[2], caller.calls[3])
+
+	version = "null"
+	_, _, err = storage.ReadVersion(ctx, "demo", "/hello.txt", 0, 5)
+	require.ErrorIs(t, err, ErrVersionMissing)
+	_, _, err = storage.StatVersion(ctx, "demo", "/hello.txt")
+	require.ErrorIs(t, err, ErrVersionMissing)
+	// Unversioned clients ignore unrecognized response fields rather than requiring a version.
+	version = "17"
+	_, err = storage.Read(ctx, "demo", "/hello.txt", 0, 5)
+	require.NoError(t, err)
+	_, err = storage.Stat(ctx, "demo", "/hello.txt")
+	require.NoError(t, err)
+	_, _, err = storage.ReadVersion(ctx, "demo", "/hello.txt", 0, 5)
+	require.Error(t, err)
+	_, _, err = storage.StatVersion(ctx, "demo", "/hello.txt")
+	require.Error(t, err)
+}
 
 // mockToolCaller provides deterministic tool call behavior for tests.
 type mockToolCaller struct {

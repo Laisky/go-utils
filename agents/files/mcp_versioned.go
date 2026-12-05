@@ -65,21 +65,16 @@ func (storage *MCPStorage) SupportsVersions(ctx context.Context, project string)
 func (storage *MCPStorage) ReadVersion(
 	ctx context.Context, project, path string, offset, length int64,
 ) (content, version string, err error) {
-	if err = validateFilePath(project, path); err != nil {
-		return "", "", err
-	}
 	var out struct {
 		Content string `json:"content"`
 		Version string `json:"version"`
 	}
-	err = storage.callWithRetry(ctx, "file_read", map[string]any{
-		mcpArgProject: project, mcpArgPath: path, mcpArgOffset: offset, mcpArgLength: length,
-	}, &out)
+	err = storage.readFile(ctx, project, path, offset, length, &out)
 	if hasToolCode(err, ErrorCodeNotFound) {
 		return "", "", nil
 	}
 	if err != nil {
-		return "", "", errors.Wrap(err, "call file_read")
+		return "", "", err
 	}
 	if out.Version == "" {
 		return "", "", errors.WithStack(ErrVersionMissing)
@@ -91,28 +86,14 @@ func (storage *MCPStorage) ReadVersion(
 func (storage *MCPStorage) StatVersion(
 	ctx context.Context, project, path string,
 ) (info FileInfo, version string, err error) {
-	if err = validateProject(project); err != nil {
-		return FileInfo{}, "", errors.Wrap(err, "validate project")
-	}
-	if err = validatePath(path, true); err != nil {
-		return FileInfo{}, "", errors.Wrap(err, "validate path")
-	}
 	var out struct {
-		Exists    bool   `json:"exists"`
-		Type      string `json:"type"`
-		Size      int64  `json:"size"`
-		UpdatedAt string `json:"updated_at"`
-		Version   string `json:"version"`
+		mcpStatResponse
+		Version string `json:"version"`
 	}
-	if err = storage.callWithRetry(ctx, "file_stat", map[string]any{
-		mcpArgProject: project, mcpArgPath: path,
-	}, &out); err != nil {
-		return FileInfo{}, "", errors.Wrap(err, "call file_stat")
+	if err = storage.statFile(ctx, project, path, &out); err != nil {
+		return FileInfo{}, "", err
 	}
-	info = FileInfo{
-		Path: path, Exists: out.Exists, Type: FileType(strings.ToUpper(out.Type)),
-		SizeBytes: out.Size, UpdatedAt: out.UpdatedAt,
-	}
+	info = statFileInfo(path, out.mcpStatResponse)
 	if !info.Exists || info.Type != FileTypeFile {
 		return info, "", nil
 	}

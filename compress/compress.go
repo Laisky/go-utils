@@ -122,11 +122,64 @@ type option struct {
 // CompressOptFunc options for compressor
 type Option func(*option) error
 
-// GZCompressor compress by gz with buf
-type Gzip struct {
-	*option
-	buf      *bufio.Writer
-	gzWriter *gzip.Writer
+// apply runs the streaming options in the order supplied by the caller.
+func (o *option) apply(opts []Option) error {
+	for _, set := range opts {
+		if err := set(o); err != nil {
+			return errors.Wrap(err, "set option")
+		}
+	}
+	return nil
+}
+
+// Gzip is a buffered streaming compressor using the standard gzip writer.
+type Gzip struct{ gzipStream }
+
+// gzipCodec is the member writer contract shared by the serial and parallel backends.
+type gzipCodec interface {
+	io.WriteCloser
+	Reset(io.Writer)
+}
+
+// gzipStream owns buffering and the gzip member lifecycle for both streaming writers.
+type gzipStream struct {
+	buf   *bufio.Writer
+	codec gzipCodec
+	name  string
+}
+
+// Write writes bytes into the current gzip member.
+func (s *gzipStream) Write(data []byte) (int, error) {
+	n, err := s.codec.Write(data)
+	return n, errors.Wrap(err, "write compressed data")
+}
+
+// WriteString writes a string into the current gzip member.
+func (s *gzipStream) WriteString(data string) (int, error) { return s.Write([]byte(data)) }
+
+// Flush completes the member, flushes the buffered destination, and starts a fresh member.
+func (s *gzipStream) Flush() error {
+	if err := s.codec.Close(); err != nil {
+		return errors.Wrap(err, "close "+s.name+" writer")
+	}
+	if err := s.buf.Flush(); err != nil {
+		msg := "flush buffer"
+		if s.name == "pgzip" {
+			msg = "flush pgzip buffer"
+		}
+		return errors.Wrap(err, msg)
+	}
+	s.codec.Reset(s.buf)
+	return nil
+}
+
+// WriteFooter completes the current member without flushing the buffered destination.
+func (s *gzipStream) WriteFooter() error {
+	if err := s.codec.Close(); err != nil {
+		return errors.Wrap(err, "close "+s.name+" writer for footer")
+	}
+	s.codec.Reset(s.buf)
+	return nil
 }
 
 // WithBufSizeByte set compressor buf size
@@ -149,69 +202,22 @@ func WithLevel(n int) Option {
 	}
 }
 
-// NewGZip create new GZCompressor
+// NewGZip creates a buffered, standard streaming gzip compressor.
 func NewGZip(writer io.Writer, opts ...Option) (*Gzip, error) {
-	opt := &option{
-		level:       defaultGzipLevel,
-		bufSizeByte: defaultBufSizeByte,
+	opt := option{level: defaultGzipLevel, bufSizeByte: defaultBufSizeByte}
+	if err := opt.apply(opts); err != nil {
+		return nil, err
 	}
-	var err error
-	for _, of := range opts {
-		if err = of(opt); err != nil {
-			return nil, errors.Wrap(err, "set option")
-		}
-	}
-	c := &Gzip{option: opt, buf: bufio.NewWriterSize(writer, opt.bufSizeByte)}
-	if c.gzWriter, err = gzip.NewWriterLevel(c.buf, c.level); err != nil {
+	buf := bufio.NewWriterSize(writer, opt.bufSizeByte)
+	codec, err := gzip.NewWriterLevel(buf, opt.level)
+	if err != nil {
 		return nil, errors.Wrap(err, "create gzip writer")
 	}
-
-	return c, nil
+	return &Gzip{gzipStream{buf: buf, codec: codec, name: "gzip"}}, nil
 }
 
-// Write write bytes via compressor
-func (c *Gzip) Write(d []byte) (int, error) {
-	n, err := c.gzWriter.Write(d)
-	if err != nil {
-		return n, errors.Wrap(err, "write compressed data")
-	}
-	return n, nil
-}
-
-// WriteString write string via compressor
-func (c *Gzip) WriteString(d string) (int, error) {
-	return c.Write([]byte(d))
-}
-
-// Flush flush buffer bytes into bottom writer with gz meta footer
-func (c *Gzip) Flush() (err error) {
-	if err = c.gzWriter.Close(); err != nil {
-		return errors.Wrap(err, "close gzip writer")
-	}
-	if err = c.buf.Flush(); err != nil {
-		return errors.Wrap(err, "flush buffer")
-	}
-	c.gzWriter.Reset(c.buf)
-	return nil
-}
-
-// WriteFooter write gz footer
-func (c *Gzip) WriteFooter() (err error) {
-	if err = c.gzWriter.Close(); err != nil {
-		return errors.Wrap(err, "close gzip writer for footer")
-	}
-	c.gzWriter.Reset(c.buf)
-	return nil
-}
-
-// PGZip parallel gzip compressor
-//
-// call `NewPGZip` to create new PGZip
-type PGZip struct {
-	*option
-	buf      *bufio.Writer
-	gzWriter *pgzip.Writer
-}
+// PGZip is a buffered streaming compressor using parallel gzip blocks.
+type PGZip struct{ gzipStream }
 
 // WithPGzipNBlocks set compressor blocks
 func WithPGzipNBlocks(nBlock int) Option {
@@ -237,62 +243,24 @@ func WithPGzipBlockSize(bytes int) Option {
 	}
 }
 
-// NewPGZip create new PGZCompressor
+// NewPGZip creates a buffered, parallel streaming gzip compressor.
 func NewPGZip(writer io.Writer, opts ...Option) (*PGZip, error) {
-	opt := &option{
+	opt := option{
 		level:         defaultPGzipLevel,
 		bufSizeByte:   defaultBufSizeByte,
 		nBlock:        defaultPgzipNBlock,
 		blockSizeByte: defaultPgzipBlockSize,
 	}
-	var err error
-	for _, of := range opts {
-		if err = of(opt); err != nil {
-			return nil, errors.Wrap(err, "set option")
-		}
+	if err := opt.apply(opts); err != nil {
+		return nil, err
 	}
-	c := &PGZip{option: opt, buf: bufio.NewWriterSize(writer, opt.bufSizeByte)}
-	if c.gzWriter, err = pgzip.NewWriterLevel(c.buf, c.level); err != nil {
+	buf := bufio.NewWriterSize(writer, opt.bufSizeByte)
+	codec, err := pgzip.NewWriterLevel(buf, opt.level)
+	if err != nil {
 		return nil, errors.Wrap(err, "new pgzip")
 	}
-	if err = c.gzWriter.SetConcurrency(opt.blockSizeByte, opt.nBlock); err != nil {
+	if err := codec.SetConcurrency(opt.blockSizeByte, opt.nBlock); err != nil {
 		return nil, errors.Wrap(err, "set pgzip concurency")
 	}
-
-	return c, nil
-}
-
-// Write write bytes via compressor
-func (c *PGZip) Write(d []byte) (int, error) {
-	n, err := c.gzWriter.Write(d)
-	if err != nil {
-		return n, errors.Wrap(err, "write compressed data")
-	}
-	return n, nil
-}
-
-// WriteString write string via compressor
-func (c *PGZip) WriteString(d string) (int, error) {
-	return c.Write([]byte(d))
-}
-
-// Flush flush buffer bytes into bottom writer with gz meta footer
-func (c *PGZip) Flush() (err error) {
-	if err = c.gzWriter.Close(); err != nil {
-		return errors.Wrap(err, "close pgzip writer")
-	}
-	if err = c.buf.Flush(); err != nil {
-		return errors.Wrap(err, "flush pgzip buffer")
-	}
-	c.gzWriter.Reset(c.buf)
-	return nil
-}
-
-// WriteFooter write gz footer
-func (c *PGZip) WriteFooter() (err error) {
-	if err = c.gzWriter.Close(); err != nil {
-		return errors.Wrap(err, "close pgzip writer for footer")
-	}
-	c.gzWriter.Reset(c.buf)
-	return nil
+	return &PGZip{gzipStream{buf: buf, codec: codec, name: "pgzip"}}, nil
 }

@@ -1,6 +1,7 @@
 package algorithm
 
 import (
+	"container/heap"
 	"slices"
 
 	"github.com/Laisky/errors/v2"
@@ -10,24 +11,21 @@ import (
 
 // GetLargestNItems get N highest priority items
 func GetLargestNItems[T common.Sortable](inputChan <-chan T, topN int) ([]T, error) {
-	result, err := GetTopKItems(inputChan, topN, common.SortOrderDesc)
-	if err != nil {
-		return nil, errors.Wrap(err, "get topK items")
-	}
-
-	// sort by min-heap, so reverse it
-	slices.Reverse(result)
-	return result, nil
+	return getTopKInOrder(inputChan, topN, common.SortOrderDesc)
 }
 
 // GetSmallestNItems get N smallest priority items
 func GetSmallestNItems[T common.Sortable](inputChan <-chan T, topN int) ([]T, error) {
-	result, err := GetTopKItems(inputChan, topN, common.SortOrderAsc)
+	return getTopKInOrder(inputChan, topN, common.SortOrderAsc)
+}
+
+// getTopKInOrder reverses heap eviction order into the public sorted order.
+func getTopKInOrder[T common.Sortable](inputChan <-chan T, topN int, order common.SortOrder) ([]T, error) {
+	result, err := GetTopKItems(inputChan, topN, order)
 	if err != nil {
 		return nil, errors.Wrap(err, "get topK items")
 	}
 
-	// sort by max-heap, so reverse it
 	slices.Reverse(result)
 	return result, nil
 }
@@ -54,15 +52,25 @@ func GetTopKItems[T common.Sortable](
 
 	q := NewPriorityQ[T](heapSort)
 	for v := range inputChan {
-		q.Push(PriorityItem[T]{
-			Val: v,
-		})
-		if q.Len() > topN {
+		if q.Len() < topN {
+			q.Push(&PriorityItem[T]{Val: v})
+			continue
+		}
+		boundary := q.Peek().(*PriorityItem[T]) //nolint:forcetypeassert // this queue only holds pointers
+		// Unordered float values keep the existing heap-comparator behavior.
+		if v != v || boundary.Val != boundary.Val {
+			q.Push(&PriorityItem[T]{Val: v})
 			q.Pop()
+			continue
+		}
+		if (sortOrder == common.SortOrderAsc && v < boundary.Val) ||
+			(sortOrder == common.SortOrderDesc && v > boundary.Val) {
+			boundary.Val = v
+			heap.Fix(q.q, 0)
 		}
 	}
 
-	result = make([]T, 0, topN)
+	result = make([]T, 0, q.Len())
 	for q.Len() != 0 {
 		it := q.Pop()
 		result = append(result, it.GetVal())

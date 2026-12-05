@@ -121,26 +121,24 @@ func NewMCPStorageFromConfig(ctx context.Context, endpoint, apiKey string) (*MCP
 
 // Read reads content from file path with optional byte range.
 func (storage *MCPStorage) Read(ctx context.Context, project, path string, offset, length int64) (string, error) {
-	if err := validateProject(project); err != nil {
-		return "", errors.Wrap(err, "validate project")
-	}
-	if err := validatePath(path, false); err != nil {
-		return "", errors.Wrap(err, "validate path")
-	}
-
 	var out struct {
 		Content string `json:"content"`
 	}
-	if err := storage.callWithRetry(ctx, "file_read", map[string]any{
-		mcpArgProject: project,
-		mcpArgPath:    path,
-		mcpArgOffset:  offset,
-		mcpArgLength:  length,
-	}, &out); err != nil {
-		return "", errors.Wrap(err, "call file_read")
+	err := storage.readFile(ctx, project, path, offset, length, &out)
+	if err != nil {
+		return "", err
 	}
-
 	return out.Content, nil
+}
+
+// readFile validates and calls the shared read operation with the caller's response shape.
+func (storage *MCPStorage) readFile(ctx context.Context, project, path string, offset, length int64, out any) error {
+	if err := validateFilePath(project, path); err != nil {
+		return err
+	}
+	return errors.Wrap(storage.callWithRetry(ctx, "file_read", map[string]any{
+		mcpArgProject: project, mcpArgPath: path, mcpArgOffset: offset, mcpArgLength: length,
+	}, out), "call file_read")
 }
 
 // Write writes content to file using selected write mode and offset.
@@ -181,35 +179,42 @@ func (storage *MCPStorage) Write(ctx context.Context,
 	return errors.Wrap(err, "call file_write")
 }
 
+// mcpStatResponse is shared by ordinary and versioned stat results.
+type mcpStatResponse = struct {
+	Exists    bool   `json:"exists"`
+	Type      string `json:"type"`
+	Size      int64  `json:"size"`
+	UpdatedAt string `json:"updated_at"`
+}
+
 // Stat checks metadata and existence for target path.
 func (storage *MCPStorage) Stat(ctx context.Context, project, path string) (FileInfo, error) {
+	var out mcpStatResponse
+	if err := storage.statFile(ctx, project, path, &out); err != nil {
+		return FileInfo{}, err
+	}
+	return statFileInfo(path, out), nil
+}
+
+// statFile validates and calls the shared stat operation with the caller's response shape.
+func (storage *MCPStorage) statFile(ctx context.Context, project, path string, out any) error {
 	if err := validateProject(project); err != nil {
-		return FileInfo{}, errors.Wrap(err, "validate project")
+		return errors.Wrap(err, "validate project")
 	}
 	if err := validatePath(path, true); err != nil {
-		return FileInfo{}, errors.Wrap(err, "validate path")
+		return errors.Wrap(err, "validate path")
 	}
+	return errors.Wrap(storage.callWithRetry(ctx, "file_stat", map[string]any{
+		mcpArgProject: project, mcpArgPath: path,
+	}, out), "call file_stat")
+}
 
-	var out struct {
-		Exists    bool   `json:"exists"`
-		Type      string `json:"type"`
-		Size      int64  `json:"size"`
-		UpdatedAt string `json:"updated_at"`
-	}
-	if err := storage.callWithRetry(ctx, "file_stat", map[string]any{
-		mcpArgProject: project,
-		mcpArgPath:    path,
-	}, &out); err != nil {
-		return FileInfo{}, errors.Wrap(err, "call file_stat")
-	}
-
+// statFileInfo maps the server metadata to the public file shape.
+func statFileInfo(path string, out mcpStatResponse) FileInfo {
 	return FileInfo{
-		Path:      path,
-		Exists:    out.Exists,
-		Type:      FileType(strings.ToUpper(out.Type)),
-		SizeBytes: out.Size,
-		UpdatedAt: out.UpdatedAt,
-	}, nil
+		Path: path, Exists: out.Exists, Type: FileType(strings.ToUpper(out.Type)),
+		SizeBytes: out.Size, UpdatedAt: out.UpdatedAt,
+	}
 }
 
 // List lists file entries under path with depth and limit control.
