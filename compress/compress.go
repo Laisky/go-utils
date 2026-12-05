@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"compress/gzip"
 	"io"
+	"sync"
 
 	"github.com/Laisky/errors/v2"
 	"github.com/klauspost/pgzip"
@@ -18,23 +19,22 @@ const (
 	defaultPgzipBlockSize = 250000
 )
 
-// GzCompress compress data by gzip
-func GzCompress(in io.Reader, out io.Writer) error {
-	gz, err := NewGZip(out)
-	if err != nil {
-		return errors.Wrap(err, "new gzip")
-	}
+// gzipWriters reuses standard gzip state, not caller-owned buffers or writers.
+var gzipWriters = sync.Pool{New: func() any { return gzip.NewWriter(io.Discard) }}
 
-	_, err = io.Copy(gz, in)
-	if err != nil {
+// GzCompress writes one standard gzip member without closing or flushing out.
+func GzCompress(in io.Reader, out io.Writer) error {
+	gz := gzipWriters.Get().(*gzip.Writer) //nolint:forcetypeassert // the pool contains gzip writers
+	gz.Reset(out)
+	if _, err := io.Copy(gz, in); err != nil {
 		return errors.Wrap(err, "copy data")
 	}
-
-	if err = gz.WriteFooter(); err != nil {
-		return errors.Wrap(err, "write footer")
+	if err := gz.Close(); err != nil {
+		return errors.Wrap(err, "close gzip")
 	}
-
-	return gz.Flush()
+	gz.Reset(io.Discard)
+	gzipWriters.Put(gz)
+	return nil
 }
 
 // gzDecompressOption holds the settings used by GzDecompress, currently the maximum number of decompressed bytes it
@@ -62,14 +62,12 @@ func (o *gzDecompressOption) apply(fs ...GzDecompressOption) (*gzDecompressOptio
 // GzDecompressOption optional arguments for GzDecompress
 type GzDecompressOption func(*gzDecompressOption) error
 
-// WithGzDecompressMaxBytes decompressed bytes will not exceed this limit,
-//
-// default is 1GB, it's better to set this value to avoid decompression bomb.
-// set 0 to unlimit.
+// WithGzDecompressMaxBytes sets the positive maximum number of output bytes.
+// The default is 1 GiB.
 func WithGzDecompressMaxBytes(bytes int64) GzDecompressOption {
 	return func(o *gzDecompressOption) error {
 		if bytes <= 0 {
-			return errors.Errorf("max bytes must >= 0")
+			return errors.Errorf("max bytes must be greater than 0")
 		}
 
 		o.maxBytes = bytes
@@ -77,10 +75,8 @@ func WithGzDecompressMaxBytes(bytes int64) GzDecompressOption {
 	}
 }
 
-// GzDecompress decompress data by gzip
-//
-// be careful about the decompression bomb, see https://en.wikipedia.org/wiki/Zip_bomb,
-// default maxBytes is 1GB, it's better to set this value to avoid decompression bomb.
+// GzDecompress reads gzip members and writes at most the configured byte limit.
+// The reader and writer remain open. As with io.Copy, errors can leave a partial output.
 func GzDecompress(in io.Reader, out io.Writer, opts ...GzDecompressOption) error {
 	opt, err := new(gzDecompressOption).apply(opts...)
 	if err != nil {
@@ -92,25 +88,17 @@ func GzDecompress(in io.Reader, out io.Writer, opts ...GzDecompressOption) error
 		return errors.Wrap(err, "new gzip reader")
 	}
 
-	chunk := make([]byte, 4*1024*1024)
-	var totalBytes int64
-	for {
-		n, err := gz.Read(chunk)
+	if _, err := io.Copy(out, io.LimitReader(gz, opt.maxBytes)); err != nil {
+		return errors.Wrap(err, "copy decompressed gzip")
+	}
+	// Read through the end of the stream to distinguish exact limits from
+	// partial streams, checksum errors, and one byte beyond the limit.
+	var extra [1]byte
+	if _, err := io.ReadFull(gz, extra[:]); err != io.EOF {
 		if err != nil {
-			if errors.Is(err, io.EOF) {
-				break
-			}
-
-			return errors.Wrap(err, "read gzip")
+			return errors.Wrap(err, "finish reading gzip")
 		}
-
-		if totalBytes += int64(n); totalBytes > opt.maxBytes {
-			return errors.Errorf("decompressed bytes %d exceed limit %d", totalBytes, opt.maxBytes)
-		}
-
-		if _, err = out.Write(chunk[:n]); err != nil {
-			return errors.Wrap(err, "write decompressed data")
-		}
+		return errors.Errorf("decompressed bytes exceed limit %d", opt.maxBytes)
 	}
 
 	return nil
@@ -139,7 +127,6 @@ type Gzip struct {
 	*option
 	buf      *bufio.Writer
 	gzWriter *gzip.Writer
-	writer   io.Writer
 }
 
 // WithBufSizeByte set compressor buf size
@@ -174,11 +161,7 @@ func NewGZip(writer io.Writer, opts ...Option) (*Gzip, error) {
 			return nil, errors.Wrap(err, "set option")
 		}
 	}
-	c := &Gzip{
-		writer: writer,
-		option: opt,
-	}
-	c.buf = bufio.NewWriterSize(c.writer, c.bufSizeByte)
+	c := &Gzip{option: opt, buf: bufio.NewWriterSize(writer, opt.bufSizeByte)}
 	if c.gzWriter, err = gzip.NewWriterLevel(c.buf, c.level); err != nil {
 		return nil, errors.Wrap(err, "create gzip writer")
 	}
@@ -228,7 +211,6 @@ type PGZip struct {
 	*option
 	buf      *bufio.Writer
 	gzWriter *pgzip.Writer
-	writer   io.Writer
 }
 
 // WithPGzipNBlocks set compressor blocks
@@ -269,11 +251,7 @@ func NewPGZip(writer io.Writer, opts ...Option) (*PGZip, error) {
 			return nil, errors.Wrap(err, "set option")
 		}
 	}
-	c := &PGZip{
-		writer: writer,
-		option: opt,
-	}
-	c.buf = bufio.NewWriterSize(c.writer, c.bufSizeByte)
+	c := &PGZip{option: opt, buf: bufio.NewWriterSize(writer, opt.bufSizeByte)}
 	if c.gzWriter, err = pgzip.NewWriterLevel(c.buf, c.level); err != nil {
 		return nil, errors.Wrap(err, "new pgzip")
 	}

@@ -1,0 +1,169 @@
+series,variant,benchmark,sample,iterations,ns_per_op,bytes_per_op,allocs_per_op
+sorted streams,v7.0.0,BenchmarkSortedStreamEndToEnd/streams=3-2,1,1694,230853,25860,781
+sorted streams,v7.0.0,BenchmarkSortedStreamEndToEnd/streams=32-2,1,100,3209952,273057,8240
+sorted streams,v7.0.0,BenchmarkSortedStreamEndToEnd/streams=3-2,2,1539,231152,25860,781
+sorted streams,v7.0.0,BenchmarkSortedStreamEndToEnd/streams=32-2,2,100,3393569,273051,8240
+sorted streams,v7.0.0,BenchmarkSortedStreamEndToEnd/streams=3-2,3,1514,234037,25860,781
+sorted streams,v7.0.0,BenchmarkSortedStreamEndToEnd/streams=32-2,3,100,3145098,273055,8240
+sorted streams,v7.0.0,BenchmarkSortedStreamEndToEnd/streams=3-2,4,1828,236601,25859,781
+sorted streams,v7.0.0,BenchmarkSortedStreamEndToEnd/streams=32-2,4,100,3218692,273048,8240
+sorted streams,v7.0.0,BenchmarkSortedStreamEndToEnd/streams=3-2,5,1634,242088,25860,781
+sorted streams,v7.0.0,BenchmarkSortedStreamEndToEnd/streams=32-2,5,100,3615700,273053,8240
+sorted streams,v7.0.0,BenchmarkSortedStreamEndToEnd/streams=3-2,6,1465,236556,25856,781
+sorted streams,v7.0.0,BenchmarkSortedStreamEndToEnd/streams=32-2,6,112,3085029,273053,8240
+sorted streams,v7.0.0,BenchmarkSortedStreamEndToEnd/streams=3-2,7,1558,230999,25860,781
+sorted streams,v7.0.0,BenchmarkSortedStreamEndToEnd/streams=32-2,7,100,3231131,273048,8240
+sorted streams,v7.0.0,BenchmarkSortedStreamEndToEnd/streams=3-2,8,1447,244418,25861,781
+sorted streams,v7.0.0,BenchmarkSortedStreamEndToEnd/streams=32-2,8,100,3333345,273050,8240
+sorted streams,candidate,BenchmarkSortedStreamEndToEnd/streams=3-2,1,1851,183035,7339,14
+sorted streams,candidate,BenchmarkSortedStreamEndToEnd/streams=32-2,1,140,2600204,76237,76
+sorted streams,candidate,BenchmarkSortedStreamEndToEnd/streams=3-2,2,1804,198716,7339,14
+sorted streams,candidate,BenchmarkSortedStreamEndToEnd/streams=32-2,2,100,3056177,76239,76
+sorted streams,candidate,BenchmarkSortedStreamEndToEnd/streams=3-2,3,1465,212012,7340,14
+sorted streams,candidate,BenchmarkSortedStreamEndToEnd/streams=32-2,3,130,2732731,76236,76
+sorted streams,candidate,BenchmarkSortedStreamEndToEnd/streams=3-2,4,1809,191880,7339,14
+sorted streams,candidate,BenchmarkSortedStreamEndToEnd/streams=32-2,4,122,2882467,76288,76
+sorted streams,candidate,BenchmarkSortedStreamEndToEnd/streams=3-2,5,1911,185592,7339,14
+sorted streams,candidate,BenchmarkSortedStreamEndToEnd/streams=32-2,5,133,2678834,76243,76
+sorted streams,candidate,BenchmarkSortedStreamEndToEnd/streams=3-2,6,1671,197652,7340,14
+sorted streams,candidate,BenchmarkSortedStreamEndToEnd/streams=32-2,6,121,3004592,76232,76
+sorted streams,candidate,BenchmarkSortedStreamEndToEnd/streams=3-2,7,1701,188094,7340,14
+sorted streams,candidate,BenchmarkSortedStreamEndToEnd/streams=32-2,7,126,2841656,76232,76
+sorted streams,candidate,BenchmarkSortedStreamEndToEnd/streams=3-2,8,1730,238160,7340,14
+sorted streams,candidate,BenchmarkSortedStreamEndToEnd/streams=32-2,8,127,2740527,76239,76
+map normalization,v7.0.0,BenchmarkPublicMapConversion/entries=32-2,1,36505,8017,7160,138
+map normalization,v7.0.0,BenchmarkPublicMapConversion/entries=1024-2,1,943,282643,252359,4119
+map normalization,v7.0.0,BenchmarkPublicMapConversion/entries=32-2,2,34719,8630,7160,138
+map normalization,v7.0.0,BenchmarkPublicMapConversion/entries=1024-2,2,1060,273717,252360,4119
+map normalization,v7.0.0,BenchmarkPublicMapConversion/entries=32-2,3,35253,8437,7160,138
+map normalization,v7.0.0,BenchmarkPublicMapConversion/entries=1024-2,3,1030,280108,252358,4119
+map normalization,v7.0.0,BenchmarkPublicMapConversion/entries=32-2,4,36874,7989,7160,138
+map normalization,v7.0.0,BenchmarkPublicMapConversion/entries=1024-2,4,1092,274785,252359,4119
+map normalization,v7.0.0,BenchmarkPublicMapConversion/entries=32-2,5,36748,9511,7160,138
+map normalization,v7.0.0,BenchmarkPublicMapConversion/entries=1024-2,5,987,292330,252360,4119
+map normalization,v7.0.0,BenchmarkPublicMapConversion/entries=32-2,6,32802,8643,7160,138
+map normalization,v7.0.0,BenchmarkPublicMapConversion/entries=1024-2,6,1158,311373,252364,4119
+map normalization,v7.0.0,BenchmarkPublicMapConversion/entries=32-2,7,38193,8214,7160,138
+map normalization,v7.0.0,BenchmarkPublicMapConversion/entries=1024-2,7,1129,289956,252358,4119
+map normalization,v7.0.0,BenchmarkPublicMapConversion/entries=32-2,8,30352,11691,7160,138
+map normalization,v7.0.0,BenchmarkPublicMapConversion/entries=1024-2,8,642,440267,252361,4119
+map normalization,candidate,BenchmarkPublicMapConversion/entries=32-2,1,54175,5877,4184,132
+map normalization,candidate,BenchmarkPublicMapConversion/entries=1024-2,1,1681,223128,146800,4102
+map normalization,candidate,BenchmarkPublicMapConversion/entries=32-2,2,52897,5396,4184,132
+map normalization,candidate,BenchmarkPublicMapConversion/entries=1024-2,2,1605,182630,146798,4102
+map normalization,candidate,BenchmarkPublicMapConversion/entries=32-2,3,49732,6939,4184,132
+map normalization,candidate,BenchmarkPublicMapConversion/entries=1024-2,3,1292,223318,146800,4102
+map normalization,candidate,BenchmarkPublicMapConversion/entries=32-2,4,56086,5706,4184,132
+map normalization,candidate,BenchmarkPublicMapConversion/entries=1024-2,4,1750,184602,146799,4102
+map normalization,candidate,BenchmarkPublicMapConversion/entries=32-2,5,52628,6468,4184,132
+map normalization,candidate,BenchmarkPublicMapConversion/entries=1024-2,5,1368,228886,146802,4102
+map normalization,candidate,BenchmarkPublicMapConversion/entries=32-2,6,44665,6712,4184,132
+map normalization,candidate,BenchmarkPublicMapConversion/entries=1024-2,6,1738,217072,146798,4102
+map normalization,candidate,BenchmarkPublicMapConversion/entries=32-2,7,54672,5255,4184,132
+map normalization,candidate,BenchmarkPublicMapConversion/entries=1024-2,7,1735,174711,146798,4102
+map normalization,candidate,BenchmarkPublicMapConversion/entries=32-2,8,42970,6266,4184,132
+map normalization,candidate,BenchmarkPublicMapConversion/entries=1024-2,8,1636,251914,146800,4102
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/compress/1KiB-2,1,198,1106354,5270525,19
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/decompress/1KiB-2,1,398,906893,4235553,8
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/compress/64KiB-2,1,133,1571672,5270496,19
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/decompress/64KiB-2,1,222,958053,4235591,10
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/compress/1MiB-2,1,55,3924194,5270496,19
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/decompress/1MiB-2,1,264,837067,4236000,36
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/compress/1KiB-2,2,240,870349,5270521,19
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/decompress/1KiB-2,2,309,757128,4235552,8
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/compress/64KiB-2,2,189,1327783,5270497,19
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/decompress/64KiB-2,2,322,840170,4235589,10
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/compress/1MiB-2,2,40,5067828,5270496,19
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/decompress/1MiB-2,2,240,1033648,4236003,36
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/compress/1KiB-2,3,325,1224427,5270515,19
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/decompress/1KiB-2,3,224,1036909,4235579,8
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/compress/64KiB-2,3,159,1542422,5270497,19
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/decompress/64KiB-2,3,264,839489,4235591,10
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/compress/1MiB-2,3,80,4443429,5270508,19
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/decompress/1MiB-2,3,266,1153883,4236005,36
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/compress/1KiB-2,4,166,1391938,5270535,19
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/decompress/1KiB-2,4,232,901641,4235550,8
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/compress/64KiB-2,4,154,1558695,5270497,19
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/decompress/64KiB-2,4,228,1090947,4235590,10
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/compress/1MiB-2,4,68,3565130,5270496,19
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/decompress/1MiB-2,4,194,1055993,4236005,36
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/compress/1KiB-2,5,271,798436,5270518,19
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/decompress/1KiB-2,5,397,943765,4235551,8
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/compress/64KiB-2,5,138,1741956,5270500,19
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/decompress/64KiB-2,5,262,867285,4235589,10
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/compress/1MiB-2,5,69,4086215,5270496,19
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/decompress/1MiB-2,5,267,810861,4236003,36
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/compress/1KiB-2,6,292,760981,5270516,19
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/decompress/1KiB-2,6,210,1081233,4235552,8
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/compress/64KiB-2,6,146,1513500,5270498,19
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/decompress/64KiB-2,6,325,974384,4235590,10
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/compress/1MiB-2,6,76,3870752,5270498,19
+one-shot gzip,v7.0.0,BenchmarkGzipOneShot/decompress/1MiB-2,6,228,1169391,4236002,36
+one-shot gzip,candidate,BenchmarkGzipOneShot/compress/1KiB-2,1,9850,29032,157,1
+one-shot gzip,candidate,BenchmarkGzipOneShot/decompress/1KiB-2,1,15469,23615,41318,9
+one-shot gzip,candidate,BenchmarkGzipOneShot/compress/64KiB-2,1,1587,167192,726,1
+one-shot gzip,candidate,BenchmarkGzipOneShot/decompress/64KiB-2,1,5523,50891,41409,11
+one-shot gzip,candidate,BenchmarkGzipOneShot/compress/1MiB-2,1,75,2926724,14398,1
+one-shot gzip,candidate,BenchmarkGzipOneShot/decompress/1MiB-2,1,782,270691,41743,37
+one-shot gzip,candidate,BenchmarkGzipOneShot/compress/1KiB-2,2,9810,25199,157,1
+one-shot gzip,candidate,BenchmarkGzipOneShot/decompress/1KiB-2,2,10000,20777,41314,9
+one-shot gzip,candidate,BenchmarkGzipOneShot/compress/64KiB-2,2,1570,164259,733,1
+one-shot gzip,candidate,BenchmarkGzipOneShot/decompress/64KiB-2,2,8360,34094,41352,11
+one-shot gzip,candidate,BenchmarkGzipOneShot/compress/1MiB-2,2,69,3163008,15646,1
+one-shot gzip,candidate,BenchmarkGzipOneShot/decompress/1MiB-2,2,753,341865,41743,37
+one-shot gzip,candidate,BenchmarkGzipOneShot/compress/1KiB-2,3,10676,22468,148,1
+one-shot gzip,candidate,BenchmarkGzipOneShot/decompress/1KiB-2,3,15764,14775,41328,9
+one-shot gzip,candidate,BenchmarkGzipOneShot/compress/64KiB-2,3,1551,175010,741,1
+one-shot gzip,candidate,BenchmarkGzipOneShot/decompress/64KiB-2,3,8726,28116,41353,11
+one-shot gzip,candidate,BenchmarkGzipOneShot/compress/1MiB-2,3,84,2507669,12860,1
+one-shot gzip,candidate,BenchmarkGzipOneShot/decompress/1MiB-2,3,853,259256,41742,37
+one-shot gzip,candidate,BenchmarkGzipOneShot/compress/1KiB-2,4,10776,22249,147,1
+one-shot gzip,candidate,BenchmarkGzipOneShot/decompress/1KiB-2,4,13311,19755,41323,9
+one-shot gzip,candidate,BenchmarkGzipOneShot/compress/64KiB-2,4,1489,160615,770,1
+one-shot gzip,candidate,BenchmarkGzipOneShot/decompress/64KiB-2,4,5343,41393,41353,11
+one-shot gzip,candidate,BenchmarkGzipOneShot/compress/1MiB-2,4,82,2776461,13173,1
+one-shot gzip,candidate,BenchmarkGzipOneShot/decompress/1MiB-2,4,603,376954,41746,37
+one-shot gzip,candidate,BenchmarkGzipOneShot/compress/1KiB-2,5,10185,23008,153,1
+one-shot gzip,candidate,BenchmarkGzipOneShot/decompress/1KiB-2,5,13740,17154,41320,9
+one-shot gzip,candidate,BenchmarkGzipOneShot/compress/64KiB-2,5,1507,159512,762,1
+one-shot gzip,candidate,BenchmarkGzipOneShot/decompress/64KiB-2,5,6259,38267,41356,11
+one-shot gzip,candidate,BenchmarkGzipOneShot/compress/1MiB-2,5,54,3888457,19978,1
+one-shot gzip,candidate,BenchmarkGzipOneShot/decompress/1MiB-2,5,781,271743,41743,37
+one-shot gzip,candidate,BenchmarkGzipOneShot/compress/1KiB-2,6,10000,24509,155,1
+one-shot gzip,candidate,BenchmarkGzipOneShot/decompress/1KiB-2,6,16684,14874,41320,9
+one-shot gzip,candidate,BenchmarkGzipOneShot/compress/64KiB-2,6,1603,149912,719,1
+one-shot gzip,candidate,BenchmarkGzipOneShot/decompress/64KiB-2,6,7282,28981,41344,11
+one-shot gzip,candidate,BenchmarkGzipOneShot/compress/1MiB-2,6,84,2516725,12860,1
+one-shot gzip,candidate,BenchmarkGzipOneShot/decompress/1MiB-2,6,848,285822,41742,37
+memory,v7.0.0,BenchmarkMemoryEngineBeforeTurn-2,1,1351,333912,107833,688
+memory,v7.0.0,BenchmarkRecallQueryTokenization-2,1,150003,2758,2040,11
+memory,v7.0.0,BenchmarkMemoryEngineBeforeTurn-2,2,1174,488973,107822,688
+memory,v7.0.0,BenchmarkRecallQueryTokenization-2,2,157065,2093,2040,11
+memory,v7.0.0,BenchmarkMemoryEngineBeforeTurn-2,3,1524,263631,107843,688
+memory,v7.0.0,BenchmarkRecallQueryTokenization-2,3,211227,1980,2040,11
+memory,v7.0.0,BenchmarkMemoryEngineBeforeTurn-2,4,1512,247602,107803,688
+memory,v7.0.0,BenchmarkRecallQueryTokenization-2,4,203104,1841,2040,11
+memory,v7.0.0,BenchmarkMemoryEngineBeforeTurn-2,5,1471,256332,107827,688
+memory,v7.0.0,BenchmarkRecallQueryTokenization-2,5,189693,1897,2040,11
+memory,v7.0.0,BenchmarkMemoryEngineBeforeTurn-2,6,1509,214248,107882,688
+memory,v7.0.0,BenchmarkRecallQueryTokenization-2,6,214569,1787,2040,11
+memory,v7.0.0,BenchmarkMemoryEngineBeforeTurn-2,7,1588,254311,107821,688
+memory,v7.0.0,BenchmarkRecallQueryTokenization-2,7,211491,1857,2040,11
+memory,v7.0.0,BenchmarkMemoryEngineBeforeTurn-2,8,1335,316953,107841,688
+memory,v7.0.0,BenchmarkRecallQueryTokenization-2,8,208663,1888,2040,11
+memory,candidate,BenchmarkMemoryEngineBeforeTurn-2,1,1216,276528,95736,363
+memory,candidate,BenchmarkRecallQueryTokenization-2,1,565102,777.0,192,2
+memory,candidate,BenchmarkMemoryEngineBeforeTurn-2,2,1797,231926,95768,364
+memory,candidate,BenchmarkRecallQueryTokenization-2,2,537214,771.4,192,2
+memory,candidate,BenchmarkMemoryEngineBeforeTurn-2,3,1411,371271,95771,364
+memory,candidate,BenchmarkRecallQueryTokenization-2,3,397617,889.7,192,2
+memory,candidate,BenchmarkMemoryEngineBeforeTurn-2,4,1191,300730,95796,364
+memory,candidate,BenchmarkRecallQueryTokenization-2,4,343933,963.2,192,2
+memory,candidate,BenchmarkMemoryEngineBeforeTurn-2,5,1377,220917,95749,364
+memory,candidate,BenchmarkRecallQueryTokenization-2,5,566204,692.6,192,2
+memory,candidate,BenchmarkMemoryEngineBeforeTurn-2,6,1458,226671,95799,364
+memory,candidate,BenchmarkRecallQueryTokenization-2,6,472166,1071,192,2
+memory,candidate,BenchmarkMemoryEngineBeforeTurn-2,7,1796,258481,95790,364
+memory,candidate,BenchmarkRecallQueryTokenization-2,7,371887,830.5,192,2
+memory,candidate,BenchmarkMemoryEngineBeforeTurn-2,8,1484,208033,95787,364
+memory,candidate,BenchmarkRecallQueryTokenization-2,8,507522,694.9,192,2

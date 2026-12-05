@@ -57,3 +57,25 @@ func TestResponseItemIdentityIsStable(t *testing.T) {
 	require.Equal(t, "insight-af6e991ee41eb334",
 		buildInsightID("identity", "fact_stability", "2026-01-02T03:04:05Z", "summary"))
 }
+
+// TestResponseItemIdentityPreservesLegacyHex verifies exact identifiers across the legacy map and typed encoder.
+func TestResponseItemIdentityPreservesLegacyHex(t *testing.T) {
+	tests := []struct {
+		item ResponseItem
+		want string
+	}{
+		{ResponseItem{}, "item-2d0fb2703c7b652b"},
+		{ResponseItem{Content: []ResponseContentPart{}}, "item-2d0fb2703c7b652b"},
+		{ResponseItem{Type: " tool ", CallID: " c-1 ", Output: " \r\nMixed <&> Unicode \u2028Ü "}, "item-483c42ce69ef8b6f"},
+		{ResponseItem{Role: " assistant ", Content: []ResponseContentPart{
+			{Type: " image ", ImageURL: " https://example.invalid/image?a=1&b=2 "},
+			{Type: "file", FileID: " f-1 ", Filename: " \"résumé\" "},
+			{Type: "text", Text: " <XML> & \u2029 spaces\t世界 "},
+		}}, "item-fbe7643de9cb5d10"},
+		{ResponseItem{Role: " \xff ", Content: []ResponseContentPart{{Text: "\uffff\ufffd"}}}, "item-69f082839add6796"},
+		{ResponseItem{Metadata: map[string]string{"item_id": " preserve-me "}}, "preserve-me"},
+	}
+	for i, test := range tests {
+		require.Equal(t, test.want, responseItemIdentity(test.item), "fixture %d", i)
+	}
+}

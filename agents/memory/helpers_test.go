@@ -268,3 +268,11 @@ func TestMarshalJSONLVariants(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "", emptyBody)
 }
+
+// TestRecallQueryTokenization preserves punctuation, whitespace and stop-word semantics.
+func TestRecallQueryTokenization(t *testing.T) {
+	require.Nil(t, tokenizeRecallQuery("\t\u00a0\n"))
+	require.Equal(t, []string{}, tokenizeRecallQuery("Do I?"))
+	require.Equal(t, []string{"café", "prefers", "tea", "green-tea", "咖啡", "coffee", "opt/in"},
+		tokenizeRecallQuery("  CAFÉ! Who prefers \"tea\", green-tea;\r\n咖啡\u00a0coffee? 'opt/in'. CAFÉ! "))
+}

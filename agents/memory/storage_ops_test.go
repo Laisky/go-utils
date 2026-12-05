@@ -48,6 +48,35 @@ func TestAppendAndLoadJSONLHelpers(t *testing.T) {
 	require.Len(t, fallbackEvents, 1)
 }
 
+// TestStoredJSONLRecordsKeepOrder checks typed reads across damaged lines and legacy whitespace.
+func TestStoredJSONLRecordsKeepOrder(t *testing.T) {
+	ctx := t.Context()
+	stored := newMemoryStorageMock()
+	engine, err := NewEngine(stored, Config{})
+	require.NoError(t, err)
+
+	const filePath = "/memory/x/shard.jsonl"
+	const input = " \n  {\"id\":\"first\"} \r\n{broken}\n\t\n{\"id\":\"second\"}"
+	require.NoError(t, stored.Write(ctx, "demo", filePath, input, files.WriteModeTruncate, 0))
+
+	events, err := engine.loadContextEvents(ctx, "demo", filePath)
+	require.NoError(t, err)
+	require.Equal(t, []LogEvent{{ID: "first"}, {ID: "second"}}, events)
+
+	facts, err := engine.loadFactsFromFile(ctx, "demo", filePath)
+	require.NoError(t, err)
+	require.Equal(t, []MemoryFact{{ID: "first"}, {ID: "second"}}, facts)
+
+	body, err := stored.Read(ctx, "demo", filePath, 0, -1)
+	require.NoError(t, err)
+	require.Equal(t, input, body)
+
+	events, err = engine.loadContextEvents(ctx, "demo", filePath+".missing")
+	require.NoError(t, err)
+	require.NotNil(t, events)
+	require.Empty(t, events)
+}
+
 // TestLoadRecallFactsFallback verifies recall fallback to legacy facts and recall limiting.
 func TestLoadRecallFactsFallback(t *testing.T) {
 	now := time.Date(2026, 2, 15, 0, 0, 0, 0, time.UTC)

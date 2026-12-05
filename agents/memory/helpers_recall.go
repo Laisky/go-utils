@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // deduplicateFacts keeps the first entry per fact identity and returns deduplicated list.
@@ -155,48 +156,36 @@ func computeRecallScore(now time.Time, fact MemoryFact, queryTerms []string) flo
 // Returns:
 //   - Deduplicated lowercase terms with short stop words removed.
 func tokenizeRecallQuery(query string) []string {
-	normalized := strings.ToLower(strings.TrimSpace(query))
-	if normalized == "" {
+	if strings.TrimSpace(query) == "" {
 		return nil
 	}
-
-	replacer := strings.NewReplacer(
-		"\n", " ",
-		"\t", " ",
-		"?", " ",
-		"!", " ",
-		".", " ",
-		",", " ",
-		";", " ",
-		":", " ",
-		"\"", " ",
-		"'", " ",
-	)
-	normalized = replacer.Replace(normalized)
-
-	stopWords := map[string]struct{}{
-		"the": {}, "a": {}, "an": {}, "and": {}, "or": {},
-		"is": {}, "are": {}, "am": {}, "to": {}, "of": {}, "my": {},
-		"what": {}, "who": {}, "do": {}, "you": {}, "i": {},
-	}
-
 	seen := make(map[string]struct{})
 	terms := make([]string, 0, 8)
-	for _, token := range strings.Fields(normalized) {
+	for token := range strings.FieldsFuncSeq(strings.ToLower(query), recallSeparator) {
 		if len(token) < 2 {
 			continue
 		}
-		if _, ok := stopWords[token]; ok {
+		switch token {
+		case "the", "a", "an", "and", "or", "is", "are", "am", "to", "of", "my", "what", "who", "do", "you", "i":
 			continue
 		}
-		if _, ok := seen[token]; ok {
-			continue
+		if _, ok := seen[token]; !ok {
+			seen[token] = struct{}{}
+			terms = append(terms, token)
 		}
-		seen[token] = struct{}{}
-		terms = append(terms, token)
 	}
 
 	return terms
+}
+
+// recallSeparator reports whether r separates words in a memory recall query.
+func recallSeparator(r rune) bool {
+	switch r {
+	case '?', '!', '.', ',', ';', ':', '"', '\'':
+		return true
+	default:
+		return unicode.IsSpace(r)
+	}
 }
 
 // maxFloat64 returns the larger value between a and b.

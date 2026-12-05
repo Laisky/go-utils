@@ -2,8 +2,8 @@ package memory
 
 import (
 	"crypto/sha1"
+	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"strings"
 
 	"github.com/Laisky/errors/v2"
@@ -115,6 +115,15 @@ func cloneResponseItems(items []ResponseItem) []ResponseItem {
 	return cloned
 }
 
+// canonicalResponseContent fixes the legacy JSON map-key ordering for stored item IDs.
+type canonicalResponseContent struct {
+	FileID   string `json:"file_id"`
+	Filename string `json:"filename"`
+	ImageURL string `json:"image_url"`
+	Text     string `json:"text"`
+	Type     string `json:"type"`
+}
+
 // responseItemIdentity returns a stable identity for one response item.
 func responseItemIdentity(item ResponseItem) string {
 	if item.Metadata != nil {
@@ -123,12 +132,19 @@ func responseItemIdentity(item ResponseItem) string {
 		}
 	}
 
-	normalized := map[string]any{
-		jsonFieldType: strings.TrimSpace(item.Type),
-		"role":        strings.TrimSpace(item.Role),
-		"call_id":     strings.TrimSpace(item.CallID),
-		"output":      normalizeFactValue(item.Output),
-		"content":     normalizeResponseContentParts(item.Content),
+	// Field order matches encoding/json's lexically sorted legacy map keys.
+	normalized := struct {
+		CallID  string                     `json:"call_id"`
+		Content []canonicalResponseContent `json:"content"`
+		Output  string                     `json:"output"`
+		Role    string                     `json:"role"`
+		Type    string                     `json:"type"`
+	}{
+		CallID:  strings.TrimSpace(item.CallID),
+		Content: normalizeResponseContentParts(item.Content),
+		Output:  normalizeFactValue(item.Output),
+		Role:    strings.TrimSpace(item.Role),
+		Type:    strings.TrimSpace(item.Type),
 	}
 	buf, err := json.Marshal(normalized)
 	if err != nil {
@@ -136,26 +152,24 @@ func responseItemIdentity(item ResponseItem) string {
 	}
 
 	sum := sha1.Sum(buf)
-	return fmt.Sprintf("item-%x", sum[:8])
+	return "item-" + hex.EncodeToString(sum[:8])
 }
 
 // normalizeResponseContentParts converts content parts into a stable canonical representation.
-func normalizeResponseContentParts(parts []ResponseContentPart) []map[string]string {
+func normalizeResponseContentParts(parts []ResponseContentPart) []canonicalResponseContent {
 	if len(parts) == 0 {
 		return nil
 	}
-
-	normalized := make([]map[string]string, 0, len(parts))
-	for _, part := range parts {
-		normalized = append(normalized, map[string]string{
-			jsonFieldType: strings.TrimSpace(part.Type),
-			"text":        normalizeFactValue(part.Text),
-			"image_url":   strings.TrimSpace(part.ImageURL),
-			"file_id":     strings.TrimSpace(part.FileID),
-			"filename":    strings.TrimSpace(part.Filename),
-		})
+	normalized := make([]canonicalResponseContent, len(parts))
+	for i, part := range parts {
+		normalized[i] = canonicalResponseContent{
+			FileID:   strings.TrimSpace(part.FileID),
+			Filename: strings.TrimSpace(part.Filename),
+			ImageURL: strings.TrimSpace(part.ImageURL),
+			Text:     normalizeFactValue(part.Text),
+			Type:     strings.TrimSpace(part.Type),
+		}
 	}
-
 	return normalized
 }
 

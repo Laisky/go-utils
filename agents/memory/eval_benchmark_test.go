@@ -114,3 +114,14 @@ func BenchmarkMemoryEngineAfterTurn(b *testing.B) {
 func benchmarkTurnID(idx int) string {
 	return fmt.Sprintf("bench-turn-%08d", idx)
 }
+
+// BenchmarkRecallQueryTokenization measures normalizing one representative recall query.
+func BenchmarkRecallQueryTokenization(b *testing.B) {
+	const query = "What do I usually prefer: tea, Green-Tea; Café? Green-Tea! "
+	b.ReportAllocs()
+	for b.Loop() {
+		if len(tokenizeRecallQuery(query)) != 5 {
+			b.Fatal("unexpected recall term count")
+		}
+	}
+}
