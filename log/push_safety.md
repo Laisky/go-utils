@@ -39,7 +39,16 @@ remain shared; callers must not mutate them concurrently. A nil client uses
 standard `net/http` defaults. HTTP, TLS trust, proxy and redirect choices belong
 to the application. Existing payload, header-copy and deadline behavior is unchanged.
 
-Standard Go 307/308 redirects may replay POST bodies and forward custom credential
-headers to another origin. Configure the client and trusted destinations for your
-application's needs. Supporting that explicit policy is not itself an SDK defect.
-SDK diagnostics continue to redact endpoint secrets and raw transport errors.
+For production receivers that accept HTTPS directly, use
+`NewPusherHTTPSOnlySender(client, endpoint, headers)` instead and handle its
+configuration error before passing it to `WithPusherSender`. It rejects non-HTTPS
+endpoints, URL user information, and numeric ports outside 0–65535 before
+sending anything. Omit the port to use the HTTPS default. Use the final
+receiver URL regardless of redirect policy on the original client. Redirects are
+not followed, and a non-200 response still fails delivery.
+
+The new constructor preserves the client's timeout, cookie jar and transport,
+including custom trust roots. Redirect handling is replaced on a private client
+copy; the original is not changed. Use a trusted client transport with TLS
+peer verification enabled. Neither constructor changes payloads, headers, the
+per-send deadline, or endpoint diagnostic redaction.

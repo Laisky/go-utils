@@ -45,7 +45,12 @@
       "TestAlertTimeoutWithoutCancelRequest",
       "TestAlertHTTPClientConfiguration",
       "TestAlertHTTPClientCancellation",
-      "TestAlertNilHTTPClient"
+      "TestAlertNilHTTPClient",
+      "TestHTTPSOnlyEndpoints",
+      "TestHTTPSOnlyClientPolicy",
+      "TestHTTPSOnlyTrustedDelivery",
+      "TestHTTPSOnlyCancellation",
+      "TestHTTPSOnlyNonSuccess"
     ]
   },
   {

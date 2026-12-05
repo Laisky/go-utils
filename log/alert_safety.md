@@ -40,13 +40,21 @@ GraphQL reads at most 1 MiB of the final response, after any decompression by
 the transport. This fixed budget bounds the response-processing work done by
 Alert. A complete JSON reply within the budget still succeeds with extra data
 following it. If the reply needs more bytes, delivery is logged as failed even
-if the server accepted the alert. GraphQL uses the caller's original HTTP client
+if the server accepted the alert. GraphQL uses the selected HTTP client
 without wrapping the transport or mutating its response. The budget does not
 cover reads in caller-provided redirect callbacks, net/http's own redirect
 handling, or buffering inside a custom transport.
 
-HTTP endpoints and redirects remain supported. Go 307/308 redirects can replay
-the GraphQL POST body, including its token and message, and custom headers can
-be forwarded to another origin. Choose destinations and redirect policy suitable
-for your application. This documented HTTP behavior is not an SDK-created
-vulnerability and does not justify overriding explicit caller policy.
+The default still supports HTTP and caller-selected redirect handling, including
+local receivers. For production receivers that accept HTTPS directly, add
+`WithAlertHTTPSOnly()` to `NewAlert`. This rejects endpoints without an absolute
+HTTPS URL, with URL user information, or with a numeric port outside 0–65535
+at construction. Omit the port to use the HTTPS default. Use the final
+receiver URL: redirect responses do not trigger another request and are treated
+as failed deliveries. Existing alert admission and diagnostic behavior stays the
+same.
+
+The option keeps the caller's timeout, cookie jar and transport, including custom
+trust roots, but replaces the redirect policy on an internal client copy. It never
+calls or changes the caller's redirect callback. Use a trusted client transport
+with TLS peer verification enabled; the option does not change TLS configuration.
