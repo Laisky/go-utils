@@ -25,6 +25,16 @@ var publicStreams = []struct {
 	}},
 }
 
+// TestStreamingGzipOptionErrorContext identifies which constructor rejected an option.
+func TestStreamingGzipOptionErrorContext(t *testing.T) {
+	_, err := compress.NewGZip(io.Discard, compress.WithBufSizeByte(-1))
+	require.ErrorContains(t, err, "configure gzip stream:")
+	require.ErrorContains(t, err, "BufSizeByte")
+	_, err = compress.NewPGZip(io.Discard, compress.WithBufSizeByte(-1))
+	require.ErrorContains(t, err, "configure parallel gzip stream:")
+	require.ErrorContains(t, err, "BufSizeByte")
+}
+
 // TestStreamingGzipLifecycle verifies member boundaries, buffering, and decoding through both public APIs.
 func TestStreamingGzipLifecycle(t *testing.T) {
 	for _, variant := range publicStreams {

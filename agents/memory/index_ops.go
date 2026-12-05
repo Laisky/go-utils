@@ -21,7 +21,7 @@ func (engine *StandardEngine) loadActiveFactsIndex(
 ) (ActiveFactsIndex, error) {
 	body, _, err := engine.readStoredFile(ctx, project, activeFactsIndexPath(sessionID), "active facts index")
 	if err != nil {
-		return ActiveFactsIndex{}, err
+		return ActiveFactsIndex{}, errors.Wrap(err, "load active facts index")
 	}
 	if strings.TrimSpace(body) != "" {
 		var index ActiveFactsIndex
@@ -136,7 +136,7 @@ func (engine *StandardEngine) loadAllFacts(ctx context.Context, project, session
 func (engine *StandardEngine) loadWatermarks(ctx context.Context, project, sessionID string) (MemoryWatermarks, error) {
 	body, _, err := engine.readStoredFile(ctx, project, metaWatermarksPath(sessionID), "watermarks")
 	if err != nil {
-		return MemoryWatermarks{}, err
+		return MemoryWatermarks{}, errors.Wrap(err, "load maintenance watermarks")
 	}
 	if strings.TrimSpace(body) == "" {
 		return MemoryWatermarks{}, nil
@@ -166,7 +166,7 @@ func (engine *StandardEngine) writeWatermarks(
 func (engine *StandardEngine) loadMetrics(ctx context.Context, project, sessionID string) (MemoryMetrics, error) {
 	body, _, err := engine.readStoredFile(ctx, project, metaMetricsPath(sessionID), "metrics")
 	if err != nil {
-		return MemoryMetrics{}, err
+		return MemoryMetrics{}, errors.Wrap(err, "load memory metrics")
 	}
 	if strings.TrimSpace(body) == "" {
 		return MemoryMetrics{}, nil

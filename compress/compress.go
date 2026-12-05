@@ -206,7 +206,7 @@ func WithLevel(n int) Option {
 func NewGZip(writer io.Writer, opts ...Option) (*Gzip, error) {
 	opt := option{level: defaultGzipLevel, bufSizeByte: defaultBufSizeByte}
 	if err := opt.apply(opts); err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "configure gzip stream")
 	}
 	buf := bufio.NewWriterSize(writer, opt.bufSizeByte)
 	codec, err := gzip.NewWriterLevel(buf, opt.level)
@@ -252,7 +252,7 @@ func NewPGZip(writer io.Writer, opts ...Option) (*PGZip, error) {
 		blockSizeByte: defaultPgzipBlockSize,
 	}
 	if err := opt.apply(opts); err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "configure parallel gzip stream")
 	}
 	buf := bufio.NewWriterSize(writer, opt.bufSizeByte)
 	codec, err := pgzip.NewWriterLevel(buf, opt.level)

@@ -74,7 +74,7 @@ func (storage *MCPStorage) ReadVersion(
 		return "", "", nil
 	}
 	if err != nil {
-		return "", "", err
+		return "", "", errors.Wrap(err, "read file version")
 	}
 	if out.Version == "" {
 		return "", "", errors.WithStack(ErrVersionMissing)
@@ -91,7 +91,7 @@ func (storage *MCPStorage) StatVersion(
 		Version string `json:"version"`
 	}
 	if err = storage.statFile(ctx, project, path, &out); err != nil {
-		return FileInfo{}, "", err
+		return FileInfo{}, "", errors.Wrap(err, "stat file version")
 	}
 	info = statFileInfo(path, out.mcpStatResponse)
 	if !info.Exists || info.Type != FileTypeFile {
@@ -109,7 +109,7 @@ func (storage *MCPStorage) WriteVersion(ctx context.Context,
 	project, path, content string, mode WriteMode, offset int64, version string,
 ) (newVersion string, err error) {
 	if err = validateFilePath(project, path); err != nil {
-		return "", err
+		return "", errors.Wrap(err, "validate versioned write target")
 	}
 	if err = validateWriteMode(mode); err != nil {
 		return "", errors.Wrap(err, "validate write mode")
@@ -141,7 +141,7 @@ func (storage *MCPStorage) WriteVersion(ctx context.Context,
 // DeleteVersion implements VersionedStorage.
 func (storage *MCPStorage) DeleteVersion(ctx context.Context, project, path, version string) error {
 	if err := validateFilePath(project, path); err != nil {
-		return err
+		return errors.Wrap(err, "validate versioned delete target")
 	}
 	if version == "" {
 		return errors.New("a version is required to delete a file")
@@ -230,7 +230,7 @@ func (storage *MCPStorage) deleteLatest(ctx context.Context, project, path strin
 	info, version, err := storage.StatVersion(ctx, project, path)
 	switch {
 	case err != nil:
-		return err
+		return errors.Wrap(err, "read metadata before delete")
 	case !info.Exists:
 		return errors.WithStack(&ToolError{Code: ErrorCodeNotFound, Message: "path not found"})
 	case version != "":
@@ -249,7 +249,7 @@ func (storage *MCPStorage) deleteOnce(ctx context.Context, project, path, versio
 	var err error
 	for range maxUnconditionalAttempts {
 		if err = storage.DeleteVersion(ctx, project, path, version); !errors.Is(err, ErrOutcomeUnknown) {
-			return err
+			return errors.Wrap(err, "delete file version")
 		}
 		info, current, statErr := storage.StatVersion(ctx, project, path)
 		if statErr != nil {
@@ -259,10 +259,10 @@ func (storage *MCPStorage) deleteOnce(ctx context.Context, project, path, versio
 			return nil
 		}
 		if current != version {
-			return err
+			return errors.Wrap(err, "delete outcome unknown after file changed")
 		}
 	}
-	return err
+	return errors.Wrap(err, "delete outcome unknown after confirmation attempts")
 }
 
 // deleteTree removes each file below an implicit directory at most once, using
@@ -286,7 +286,7 @@ func (storage *MCPStorage) deleteTree(
 			}
 			handled, err := storage.deleteEntry(ctx, project, path, entry, deleted)
 			if err != nil {
-				return err
+				return errors.Wrap(err, "delete tree entry")
 			}
 			progress = progress || handled
 		}

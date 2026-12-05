@@ -68,6 +68,33 @@ type toolCall struct {
 	args     map[string]any
 }
 
+// TestMCPReadStatErrorContext checks operation context without losing the original tool error.
+func TestMCPReadStatErrorContext(t *testing.T) {
+	upstream := &ToolError{Code: ErrorCodeInvalidArgument, Message: "fixture failure"}
+	caller := newMockToolCaller(func(string, map[string]any, any) error { return upstream })
+	storage, err := NewMCPStorage(MCPStorageConfig{Caller: caller})
+	require.NoError(t, err)
+	ctx := t.Context()
+	for _, tc := range []struct {
+		operation string
+		call      func() error
+	}{
+		{"read file", func() error { _, err := storage.Read(ctx, "demo", "/a.txt", 0, 5); return err }},
+		{"read file version", func() error { _, _, err := storage.ReadVersion(ctx, "demo", "/a.txt", 0, 5); return err }},
+		{"stat file", func() error { _, err := storage.Stat(ctx, "demo", "/a.txt"); return err }},
+		{"stat file version", func() error { _, _, err := storage.StatVersion(ctx, "demo", "/a.txt"); return err }},
+	} {
+		t.Run(tc.operation, func(t *testing.T) {
+			err := tc.call()
+			var toolErr *ToolError
+			require.ErrorAs(t, err, &toolErr)
+			require.Same(t, upstream, toolErr)
+			require.ErrorIs(t, err, upstream)
+			require.ErrorContains(t, err, tc.operation+":")
+		})
+	}
+}
+
 // newMockToolCaller creates a mock MCP caller.
 func newMockToolCaller(handler func(toolName string, args map[string]any, out any) error) *mockToolCaller {
 	return &mockToolCaller{

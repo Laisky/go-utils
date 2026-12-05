@@ -126,7 +126,7 @@ func (storage *MCPStorage) Read(ctx context.Context, project, path string, offse
 	}
 	err := storage.readFile(ctx, project, path, offset, length, &out)
 	if err != nil {
-		return "", err
+		return "", errors.Wrap(err, "read file")
 	}
 	return out.Content, nil
 }
@@ -134,7 +134,7 @@ func (storage *MCPStorage) Read(ctx context.Context, project, path string, offse
 // readFile validates and calls the shared read operation with the caller's response shape.
 func (storage *MCPStorage) readFile(ctx context.Context, project, path string, offset, length int64, out any) error {
 	if err := validateFilePath(project, path); err != nil {
-		return err
+		return errors.Wrap(err, "validate file read target")
 	}
 	return errors.Wrap(storage.callWithRetry(ctx, "file_read", map[string]any{
 		mcpArgProject: project, mcpArgPath: path, mcpArgOffset: offset, mcpArgLength: length,
@@ -191,7 +191,7 @@ type mcpStatResponse = struct {
 func (storage *MCPStorage) Stat(ctx context.Context, project, path string) (FileInfo, error) {
 	var out mcpStatResponse
 	if err := storage.statFile(ctx, project, path, &out); err != nil {
-		return FileInfo{}, err
+		return FileInfo{}, errors.Wrap(err, "stat file")
 	}
 	return statFileInfo(path, out), nil
 }

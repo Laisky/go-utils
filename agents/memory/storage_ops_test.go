@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -9,6 +10,16 @@ import (
 
 	"github.com/Laisky/go-utils/v7/agents/files"
 )
+
+// TestDecodeDocumentErrorContext preserves both the stored-data classification and JSON cause.
+func TestDecodeDocumentErrorContext(t *testing.T) {
+	var document MemoryMeta
+	err := decodeDocument(`{"version":x}`, &document)
+	require.ErrorIs(t, err, errDamagedDocument)
+	var syntaxErr *json.SyntaxError
+	require.ErrorAs(t, err, &syntaxErr)
+	require.ErrorContains(t, err, "decode stored JSON:")
+}
 
 // TestAppendAndLoadJSONLHelpers verifies append/load helpers and fallback loading behavior.
 func TestAppendAndLoadJSONLHelpers(t *testing.T) {

@@ -66,7 +66,7 @@ func (engine *StandardEngine) readStoredFile(
 func (engine *StandardEngine) loadJSONL(ctx context.Context, project, filePath string) ([]string, error) {
 	body, exists, err := engine.readJSONL(ctx, project, filePath)
 	if err != nil || !exists {
-		return nil, err
+		return nil, errors.Wrap(err, "load jsonl lines")
 	}
 
 	return parseJSONLLines(body), nil
@@ -111,7 +111,7 @@ func loadJSONLRecords[T any](
 ) ([]T, error) {
 	body, _, err := engine.readJSONL(ctx, project, filePath)
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "load jsonl records")
 	}
 	if dst == nil {
 		if body == "" {
@@ -265,7 +265,7 @@ func (engine *StandardEngine) listFiles(
 ) ([]storageengine.FileInfo, error) {
 	entries, err := engine.listEntries(ctx, project, root, 16, 4096)
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "list memory files")
 	}
 
 	filtered := make([]storageengine.FileInfo, 0, len(entries))
@@ -295,7 +295,7 @@ var errDamagedDocument = errors.New("memory document is damaged")
 // document behind a complete one.
 func decodeDocument(body string, out any) error {
 	if err := json.NewDecoder(strings.NewReader(body)).Decode(out); err != nil {
-		return errors.Join(errors.WithStack(errDamagedDocument), err)
+		return errors.Join(errors.WithStack(errDamagedDocument), errors.Wrap(err, "decode stored JSON"))
 	}
 	return nil
 }
@@ -341,7 +341,7 @@ func (engine *StandardEngine) loadMeta(ctx context.Context, project, sessionID s
 func (engine *StandardEngine) loadMetaFile(ctx context.Context, project, filePath string) (MemoryMeta, error) {
 	body, _, err := engine.readStoredFile(ctx, project, filePath, "meta file")
 	if err != nil {
-		return MemoryMeta{}, err
+		return MemoryMeta{}, errors.Wrap(err, "load memory metadata")
 	}
 	if strings.TrimSpace(body) == "" {
 		return MemoryMeta{Version: 1}, nil
