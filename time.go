@@ -59,7 +59,7 @@ func ParseUnixNano2UTC(ts int64) time.Time {
 func ParseHex2UTC(ts string) (t time.Time, err error) {
 	var ut int64
 	if ut, err = strconv.ParseInt(ts, BaseHex, BitSize64); err != nil {
-		return
+		return t, errors.Wrap(err, "parse hexadecimal unix timestamp")
 	}
 
 	return ParseUnix2UTC(ut), nil
@@ -76,7 +76,7 @@ func TimeEqual(ts1, ts2 time.Time, difference time.Duration) bool {
 func ParseHexNano2UTC(ts string) (t time.Time, err error) {
 	var ut int64
 	if ut, err = strconv.ParseInt(ts, BaseHex, BitSize64); err != nil {
-		return
+		return t, errors.Wrap(err, "parse hexadecimal unix nanoseconds")
 	}
 
 	return ParseUnixNano2UTC(ut), nil

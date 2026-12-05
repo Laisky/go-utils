@@ -34,7 +34,7 @@ func (storage *MCPStorage) SnapshotAtomic(ctx context.Context, project, root str
 			case toolErr.Code == "TOOL_NOT_FOUND",
 				toolErr.Code == "" && (toolErr.Message == "tool not found" ||
 					strings.HasPrefix(toolErr.Message, fmt.Sprintf("tool '%s' not found", snapshotAtomicTool))):
-				return AtomicSnapshot{}, errors.Join(ErrAtomicUnsupported, err)
+				return AtomicSnapshot{}, errors.Join(errors.WithStack(ErrAtomicUnsupported), err)
 			}
 		}
 		return AtomicSnapshot{}, errors.Wrap(err, "call file_snapshot_atomic")
@@ -65,7 +65,7 @@ func (storage *MCPStorage) CommitAtomic(
 	var uncertain error
 	for attempt := 0; ; attempt++ {
 		if err := ctx.Err(); err != nil {
-			return errors.Join(uncertain, err)
+			return errors.Join(uncertain, errors.Wrap(err, "atomic commit request context"))
 		}
 		var out struct {
 			Committed bool `json:"committed"`
@@ -90,8 +90,9 @@ func (storage *MCPStorage) CommitAtomic(
 				// A generic internal server error does not establish a rollback.
 			}
 		}
+		err = errors.Wrap(err, "call file_commit_atomic")
 		if !definite {
-			uncertain = errors.Join(ErrOutcomeUnknown, err)
+			uncertain = errors.Join(errors.WithStack(ErrOutcomeUnknown), err)
 		} else if !toolErr.IsRetryable() {
 			return errors.Join(uncertain, err)
 		}

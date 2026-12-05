@@ -23,6 +23,9 @@ const (
 var gzipWriters = sync.Pool{New: func() any { return gzip.NewWriter(io.Discard) }}
 
 // GzCompress writes one standard gzip member without closing or flushing out.
+// If it returns an error, out may contain partial or invalid compressed data;
+// discard that output. For atomic publication, stage the output in the caller
+// and publish it only after compression succeeds.
 func GzCompress(in io.Reader, out io.Writer) error {
 	gz := gzipWriters.Get().(*gzip.Writer) //nolint:forcetypeassert // the pool contains gzip writers
 	gz.Reset(out)

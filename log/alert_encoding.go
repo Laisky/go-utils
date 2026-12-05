@@ -392,10 +392,10 @@ type alertJSONWriter struct {
 // Write passes through complete valid JSON encoder output within the explicit limit.
 func (w *alertJSONWriter) Write(b []byte) (int, error) {
 	if len(b) > w.limit {
-		return 0, ErrAlertMessageTooLarge
+		return 0, errors.WithStack(ErrAlertMessageTooLarge)
 	}
 	if !utf8.Valid(b) {
-		return 0, ErrAlertEncoding
+		return 0, errors.WithStack(ErrAlertEncoding)
 	}
 	n, err := w.writer.Write(b)
 	return n, errors.Wrap(err, "write reflected alert value")

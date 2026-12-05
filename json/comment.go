@@ -11,13 +11,15 @@ import (
 )
 
 var (
-	// Unmarshal unmarshal json, do not support comment
-	Unmarshal = json.Unmarshal
+	// Unmarshal decodes standard JSON and retains decoder errors through its error chain.
+	Unmarshal = func(data []byte, v any) error {
+		return errors.Wrap(json.Unmarshal(data, v), "unmarshal json")
+	}
 )
 
 // UnmarshalFromString unmarshal json from string, do not support comment
 func UnmarshalFromString(str string, v interface{}) (err error) {
-	return Unmarshal(common.Str2Bytes(str), v)
+	return errors.Wrap(Unmarshal(common.Str2Bytes(str), v), "unmarshal json string")
 }
 
 // UnmarshalComment unmarshal json, support comment
@@ -33,7 +35,7 @@ func UnmarshalComment(raw []byte, v interface{}) (err error) {
 		return errors.Wrap(err, "standardize json")
 	}
 
-	return Unmarshal(data, v)
+	return errors.Wrap(Unmarshal(data, v), "unmarshal standardized json")
 }
 
 // UnmarshalCommentFromString unmarshal json from string, support comment
@@ -41,7 +43,7 @@ func UnmarshalCommentFromString(str string, v interface{}) (err error) {
 	// Use a safe copy instead of common.Str2Bytes, because UnmarshalComment
 	// mutates its input (via hujson.Parse), which would corrupt the
 	// immutable string memory when using unsafe zero-copy conversion.
-	return UnmarshalComment([]byte(str), v)
+	return errors.Wrap(UnmarshalComment([]byte(str), v), "unmarshal commented json string")
 }
 
 // standardizeJSON parses b as HuJSON (JSON that may contain comments and trailing commas) and

@@ -1,7 +1,9 @@
 package utils_test
 
 import (
+	"cmp"
 	"fmt"
+	"math"
 	"slices"
 	"testing"
 
@@ -12,8 +14,8 @@ import (
 )
 
 // closedStream returns a sorted fixture channel with all values already queued.
-func closedStream(values ...int) chan int {
-	ch := make(chan int, len(values))
+func closedStream[T common.Sortable](values ...T) chan T {
+	ch := make(chan T, len(values))
 	for _, v := range values {
 		ch <- v
 	}
@@ -57,10 +59,48 @@ func TestSortedStreamEndToEnd(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, stream, one)
 	require.Equal(t, 5, <-one)
-	allEmpty, err := utils.CombineSortedChain(common.SortOrderAsc, closedStream(), closedStream())
+	allEmpty, err := utils.CombineSortedChain(common.SortOrderAsc, closedStream[int](), closedStream[int]())
 	require.NoError(t, err)
 	_, ok := <-allEmpty
 	require.False(t, ok)
+}
+
+// TestSortedFloatStreamEndToEnd checks merging NaNs, infinities, zero and ordinary floats.
+func TestSortedFloatStreamEndToEnd(t *testing.T) {
+	t.Run("float32", func(t *testing.T) { checkSortedFloatStream[float32](t) })
+	t.Run("float64", func(t *testing.T) { checkSortedFloatStream[float64](t) })
+}
+
+// checkSortedFloatStream compares the public merge with sorting all values in memory.
+func checkSortedFloatStream[T float32 | float64](t *testing.T) {
+	t.Helper()
+	nan, negZero := T(math.NaN()), T(math.Copysign(0, -1))
+	for _, order := range []common.SortOrder{common.SortOrderAsc, common.SortOrderDesc} {
+		t.Run(fmt.Sprint(order), func(t *testing.T) {
+			inputs := [][]T{{}, {nan, T(math.Inf(-1)), 0, 1}, {nan, -3, negZero, T(math.Inf(1))}, {nan, 2}}
+			var want []T
+			streams := make([]chan T, 0, len(inputs))
+			for _, input := range inputs {
+				want = append(want, input...)
+				if order == common.SortOrderDesc {
+					slices.Reverse(input)
+				}
+				streams = append(streams, closedStream(input...))
+			}
+			slices.Sort(want)
+			if order == common.SortOrderDesc {
+				slices.Reverse(want)
+			}
+			merged, err := utils.CombineSortedChain(order, streams...)
+			require.NoError(t, err)
+			var got []T
+			for value := range merged {
+				got = append(got, value)
+			}
+			require.True(t, slices.EqualFunc(got, want, func(a, b T) bool { return cmp.Compare(a, b) == 0 }),
+				"got %v; want %v", got, want)
+		})
+	}
 }
 
 // BenchmarkSortedStreamEndToEnd measures creation and complete draining of finite public streams.

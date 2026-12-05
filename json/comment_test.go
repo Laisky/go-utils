@@ -1,10 +1,31 @@
 package json
 
 import (
+	stdjson "encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
+
+// TestJSONDecodeErrorContext keeps the standard type error available through errors.As.
+func TestJSONDecodeErrorContext(t *testing.T) {
+	var value int
+	for _, tc := range []struct {
+		name   string
+		decode func() error
+	}{
+		{"unmarshal json", func() error { return Unmarshal([]byte(`"not an integer"`), &value) }},
+		{"unmarshal json string", func() error { return UnmarshalFromString(`"not an integer"`, &value) }},
+		{"unmarshal standardized json", func() error { return UnmarshalCommentFromString(`"not an integer"`, &value) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.decode()
+			var cause *stdjson.UnmarshalTypeError
+			require.ErrorAs(t, err, &cause)
+			require.ErrorContains(t, err, tc.name+":")
+		})
+	}
+}
 
 // TestUnmarshalCommentFromString verifies that UnmarshalComment decodes JSON containing line
 // comments and strips those comments from its input slice, that UnmarshalCommentFromString

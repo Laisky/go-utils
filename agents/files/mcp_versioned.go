@@ -178,13 +178,13 @@ func (storage *MCPStorage) callConditional(
 		known := errors.As(err, &toolErr)
 		if known && toolErr.Code != "" && !toolErr.IsRetryable() {
 			if undetermined {
-				return errors.Join(errors.WithStack(ErrOutcomeUnknown), err)
+				return errors.Join(errors.WithStack(ErrOutcomeUnknown), errors.Wrap(err, "call conditional tool"))
 			}
 			return errors.Wrap(err, "call tool")
 		}
 		undetermined = true
 		if !repeatable || !known || !toolErr.IsRetryable() || attempt == len(storage.retryDelays) {
-			return errors.Join(errors.WithStack(ErrOutcomeUnknown), err)
+			return errors.Join(errors.WithStack(ErrOutcomeUnknown), errors.Wrap(err, "call conditional tool"))
 		}
 		timer := time.NewTimer(storage.retryDelays[attempt])
 		select {

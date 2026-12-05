@@ -107,7 +107,8 @@ func RemoveEmptyVal(m map[string]any) map[string]any {
 	return m
 }
 
-// CombineSortedChain merges sorted input channels, retaining duplicate values.
+// CombineSortedChain merges input channels sorted according to cmp.Less in the
+// requested direction, retaining duplicate values.
 func CombineSortedChain[T Sortable](sortOrder common.SortOrder, chans ...chan T) (result chan T, err error) {
 	if len(chans) == 0 {
 		return nil, errors.New("chans cannot be empty")

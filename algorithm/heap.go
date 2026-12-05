@@ -1,6 +1,7 @@
 package algorithm
 
 import (
+	"cmp"
 	"container/heap"
 	"slices"
 
@@ -30,7 +31,10 @@ func getTopKInOrder[T common.Sortable](inputChan <-chan T, topN int, order commo
 	return result, nil
 }
 
-// GetTopKItems calculate topN by heap
+// GetTopKItems selects the top N values in the requested order and returns them
+// in heap eviction order (the reverse of the requested order). Ordering follows
+// cmp.Less: NaNs sort before other values in ascending order, and NaNs and signed
+// zeros compare equal within their respective groups.
 func GetTopKItems[T common.Sortable](
 	inputChan <-chan T,
 	topN int,
@@ -57,14 +61,8 @@ func GetTopKItems[T common.Sortable](
 			continue
 		}
 		boundary := q.Peek().(*PriorityItem[T]) //nolint:forcetypeassert // this queue only holds pointers
-		// Unordered float values keep the existing heap-comparator behavior.
-		if v != v || boundary.Val != boundary.Val {
-			q.Push(&PriorityItem[T]{Val: v})
-			q.Pop()
-			continue
-		}
-		if (sortOrder == common.SortOrderAsc && v < boundary.Val) ||
-			(sortOrder == common.SortOrderDesc && v > boundary.Val) {
+		if (sortOrder == common.SortOrderAsc && cmp.Less(v, boundary.Val)) ||
+			(sortOrder == common.SortOrderDesc && cmp.Less(boundary.Val, v)) {
 			boundary.Val = v
 			heap.Fix(q.q, 0)
 		}

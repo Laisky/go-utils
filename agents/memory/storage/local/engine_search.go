@@ -189,7 +189,7 @@ func (state *searchState) scanFile(current string, info fs.FileInfo) error {
 		EndBytes: int64(idx + len(state.query)), Content: body, Score: 0.9,
 	})
 	if len(state.chunks) >= state.resultLimit {
-		return errWalkStop
+		return errors.WithStack(errWalkStop)
 	}
 	return nil
 }

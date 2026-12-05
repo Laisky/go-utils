@@ -7,7 +7,7 @@ go test -race -count=1 -json -timeout=3m . -run '^(TestPublicPipelineEndToEnd|Te
 go test -race -count=1 -json -timeout=3m ./algorithm ./common ./counter ./json
 gzip_tests='TestGZCompressor|TestPGZCompressor|TestGzCompress|TestGzipOneShotReuse|TestUnzipAndZipFiles'
 if [[ "${1:-}" != --baseline ]]; then
-  gzip_tests+='|TestGzipOneShotSingleMember|TestGzipOneShotCallerBuffer|TestGzipOneShotLimit'
+  gzip_tests+='|TestGzipOneShotSingleMember|TestGzipOneShotCallerBuffer|TestGzipOneShotLimit|TestGzipOneShotFailureBoundaries'
 fi
 go test -race -count=1 -json -timeout=3m ./compress -run "^($gzip_tests)$"
 go test -race -count=1 -json -timeout=3m ./agents/memory -run '^(TestMemoryEngineBehaviorRoundTrip|TestArchivePortableJSONRoundTrip|TestArchiveLocalCompatibility|TestDefaultLocalLegacyFixture|TestDefaultUnversionedMCPCompatibility|TestDefaultBackendsConcurrentTurns|TestAfterTurnIdempotent|TestBeforeTurnRecall|TestBeforeTurnCompaction|TestBeforeTurnRecallPrefersRelevantFacts|TestStoredJSONLRecordsKeepOrder|TestAppendAndLoadJSONLHelpers|TestDamagedSessionFilesAreRepaired|TestEnsureSessionScaffoldAndMetaIO|TestRecallQueryTokenization)$'

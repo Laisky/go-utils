@@ -42,3 +42,32 @@ bash .scripts/bench_v7_progress.sh v7.0.0 59682e1 ./progress-output
 benchstat ./progress-output/{release,first,second}-topk.txt
 benchstat ./progress-output/{first,second}-stream.txt
 ```
+
+## Maintainer review and raw-error audit
+
+- Both float-width Top-K and merge regressions failed on
+  `5fad3a2` and passed after sharing Go's ordered comparison across
+  priority, cutoff and stream merge. The grid includes NaN, signed zero,
+  infinities, and duplicates. Integer Top-K allocations remained 41 for K=32
+  and 4,114 for K=4,096. Identical workloads in eight alternating runs on Go
+  1.27.4 had median durations 252.1→256.1 µs (random K=32), 2.026→2.090 ms
+  (random K=4,096), and 874.7→885.0 µs (ascending K=32); no statistically
+  detectable latency change at 5% significance (p=0.959, 0.065, and 0.645).
+- The 23 small standard-library GZIP fixtures passed before and after; no
+  decoder change was needed for the coverage finding. Source failure can
+  produce an incomplete member; the standard reader rejected it and
+  `GzCompress` now explicitly documents discarding incomplete output.
+  One-shot compression and decompression allocation counts were unchanged
+  in six paired benchmark samples. The review change does not
+  restore buffering or return failed writer state to the pool.
+- The [typed error-origin audit](../../.scripts/errflow/README.md) checked
+  35 packages and 229 non-generated source files per Linux/Windows build
+  (4,104 and 4,093 typed error return slots, respectively). It found raw
+  returns beyond literal `return err`: named timestamp parse failures,
+  delegated JSON and storage calls, and individual causes inside joins.
+  At the reviewed head the Linux check reported 49 unexpected boundary-origin
+  observations (including repeated downstream propagation, not 49 distinct
+  defects). The updated check reports zero on Linux and Windows. It is not proof about arbitrary
+  dynamic callbacks. Existing exact EOF and SkipDir behavior was retained.
+  Timestamp and JSON tests reproduced missing context and still match the
+  original standard-library error types after wrapping.

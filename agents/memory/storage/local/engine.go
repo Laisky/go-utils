@@ -408,7 +408,7 @@ func (engine *Engine) openProjectRoot(project string, create bool) (*os.Root, er
 	projectRoot, err := engine.root.OpenRoot(project)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, errProjectRootNotFound
+			return nil, errors.WithStack(errProjectRootNotFound)
 		}
 		return nil, errors.Wrap(err, "open project root")
 	}

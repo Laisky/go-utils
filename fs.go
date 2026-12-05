@@ -86,7 +86,8 @@ func IsDirWritable(dir string) (err error) {
 	name := probe.Name()
 	closeErr := probe.Close()
 	if err = os.Remove(name); err != nil {
-		return errors.Join(errors.Wrapf(err, "remove writability probe %q", name), closeErr)
+		return errors.Join(errors.Wrapf(err, "remove writability probe %q", name),
+			errors.Wrap(closeErr, "close writability probe"))
 	}
 	if closeErr != nil {
 		return errors.Wrapf(closeErr, "close writability probe %q", name)

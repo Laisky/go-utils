@@ -28,7 +28,7 @@ func DirSize(path string) (size int64, err error) {
 		return size, errors.Wrapf(err, "walk directory %q", path)
 	}
 
-	return
+	return size, nil
 }
 
 type listFilesInDirOption struct {
@@ -116,5 +116,5 @@ func ListFilesInDir(dir string, optfs ...ListFilesInDirOptionFunc) (files []stri
 		files = append(files, fpath)
 	}
 
-	return
+	return files, nil
 }

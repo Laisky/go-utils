@@ -126,7 +126,7 @@ func finishWrite(f *os.File, created, target string, write func(*os.File) error,
 	}
 	if publish != nil {
 		if err := publish(); err != nil {
-			return err
+			return errors.Wrap(err, "publish completed output")
 		}
 	}
 	published = true

@@ -121,7 +121,8 @@ func (view *View) Read(ctx context.Context, project, target string, offset, leng
 	}
 	file := view.staged[target]
 	if file == nil {
-		return view.base.Read(ctx, project, target, offset, length)
+		content, err := view.base.Read(ctx, project, target, offset, length)
+		return content, errors.Wrap(err, "read committed file")
 	}
 	if offset < 0 || length < -1 {
 		return "", errors.New("offset must be >= 0 and length must be >= -1")
@@ -308,7 +309,7 @@ func (view *View) List(
 	// Staged deletions must not use up the caller's limit.
 	entries, more, err := view.base.List(ctx, project, root, depth, limit+deleted)
 	if err != nil || len(view.staged) == 0 {
-		return entries, more, err
+		return entries, more, errors.Wrap(err, "list committed files")
 	}
 	merged := make(map[string]files.FileInfo, len(entries)+len(view.staged))
 	for _, entry := range entries {
@@ -358,7 +359,7 @@ func (view *View) Search(
 	}
 	chunks, err := view.base.Search(ctx, project, query, prefix, limit)
 	if err != nil || len(view.staged) == 0 {
-		return chunks, err
+		return chunks, errors.Wrap(err, "search committed files")
 	}
 	kept := make([]files.FileChunk, 0, len(chunks))
 	for _, chunk := range chunks {
@@ -460,7 +461,7 @@ func (view *View) stat(ctx context.Context, target string) (files.FileInfo, erro
 	}
 	info, err := view.base.Stat(ctx, view.opts.Project, target)
 	if err != nil {
-		return files.FileInfo{}, err
+		return files.FileInfo{}, errors.Wrap(err, "stat committed file")
 	}
 	view.stats[target] = info
 	return info, nil

@@ -94,7 +94,7 @@ func (engine *StandardEngine) atomically(
 ) error {
 	backend, ok := engine.storage.(storageengine.TransactionalEngine)
 	if !ok {
-		return fn(engine)
+		return errors.Wrap(fn(engine), "run nontransactional memory operation")
 	}
 	if strings.TrimSpace(project) == "" {
 		return errors.New("project is required")
@@ -113,7 +113,7 @@ func (engine *StandardEngine) atomically(
 		bound := *engine
 		bound.storage = storage
 		if err := fn(&bound); err != nil {
-			return err
+			return errors.Wrap(err, "run memory transaction operation")
 		}
 		if storage.err != nil {
 			return errors.Wrap(storage.err, "abort failed memory storage operation")
@@ -127,7 +127,7 @@ func (engine *StandardEngine) atomically(
 	if !started && errors.Is(err, storageengine.ErrTransactionsUnsupported) {
 		warnNotTransactional(engine.storage, "use a filesystem and platform with file locks, "+
 			"or a FileIO server that enforces file versions")
-		return fn(engine)
+		return errors.Wrap(fn(engine), "run fallback memory operation")
 	}
 	if err != nil {
 		return errors.Wrap(err, "memory transaction")
@@ -171,7 +171,8 @@ func atomicRead[T any](
 	log.Shared.Debug("memory is read without a transaction", zap.Error(err))
 	bound := *engine
 	bound.storage = readOnlyStorage{Engine: engine.storage, cause: err}
-	return fn(&bound)
+	out, err = fn(&bound)
+	return out, errors.Wrap(err, "run read-only memory operation")
 }
 
 // readOnlyStorage refuses every change. The storage could become writable again
@@ -209,14 +210,14 @@ var _ storageengine.Engine = (*transactionStorage)(nil)
 func (storage *transactionStorage) Write(
 	ctx context.Context, project, path, content string, mode storageengine.WriteMode, offset int64,
 ) error {
-	err := storage.view.Write(ctx, project, path, content, mode, offset)
+	err := errors.Wrap(storage.view.Write(ctx, project, path, content, mode, offset), "write transaction file")
 	storage.remember(err)
 	return err
 }
 
 // Delete forwards a deletion and remembers its first failure for transaction abort.
 func (storage *transactionStorage) Delete(ctx context.Context, project, path string, recursive bool) error {
-	err := storage.view.Delete(ctx, project, path, recursive)
+	err := errors.Wrap(storage.view.Delete(ctx, project, path, recursive), "delete transaction file")
 	storage.remember(err)
 	return err
 }
@@ -226,6 +227,7 @@ func (storage *transactionStorage) Read(
 	ctx context.Context, project, path string, offset, length int64,
 ) (string, error) {
 	content, err := storage.view.Read(ctx, project, path, offset, length)
+	err = errors.Wrap(err, "read transaction file")
 	storage.remember(err)
 	return content, err
 }
@@ -233,6 +235,7 @@ func (storage *transactionStorage) Read(
 // Stat forwards metadata lookup and remembers its first failure for transaction abort.
 func (storage *transactionStorage) Stat(ctx context.Context, project, path string) (storageengine.FileInfo, error) {
 	info, err := storage.view.Stat(ctx, project, path)
+	err = errors.Wrap(err, "stat transaction file")
 	storage.remember(err)
 	return info, err
 }
@@ -242,6 +245,7 @@ func (storage *transactionStorage) List(
 	ctx context.Context, project, path string, depth, limit int,
 ) ([]storageengine.FileInfo, bool, error) {
 	entries, more, err := storage.view.List(ctx, project, path, depth, limit)
+	err = errors.Wrap(err, "list transaction files")
 	storage.remember(err)
 	return entries, more, err
 }
@@ -251,7 +255,8 @@ func (storage *transactionStorage) List(
 func (storage *transactionStorage) Search(
 	ctx context.Context, project, query, prefix string, limit int,
 ) ([]storageengine.FileChunk, error) {
-	return storage.view.Search(ctx, project, query, prefix, limit)
+	chunks, err := storage.view.Search(ctx, project, query, prefix, limit)
+	return chunks, errors.Wrap(err, "search transaction files")
 }
 
 // remember retains the first failed storage operation for transaction abort.
