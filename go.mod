@@ -14,7 +14,6 @@ require (
 	github.com/cespare/xxhash/v2 v2.3.0
 	github.com/cloudflare/circl v1.6.5
 	github.com/corvus-ch/shamir v1.0.1
-	github.com/deckarep/golang-set/v3 v3.0.0
 	github.com/emmansun/gmsm v0.45.5
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/gammazero/deque v1.2.4

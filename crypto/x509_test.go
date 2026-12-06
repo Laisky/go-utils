@@ -10,9 +10,7 @@ import (
 	"testing"
 	"time"
 
-	mapset "github.com/deckarep/golang-set/v3"
 	"github.com/stretchr/testify/require"
-	"golang.org/x/sync/errgroup"
 )
 
 // TestCrossAlgorithmSign verifies that an RSA-2048 root CA can issue a certificate for a P-256
@@ -347,43 +345,34 @@ func TestRandomSerialNumber(t *testing.T) {
 
 	t.Run("goroutine", func(t *testing.T) {
 		t.Parallel()
-		var pool errgroup.Group
-
-		// ctx, cancel := context.WithCancel(context.Background())
-		// defer cancel()
-		// gt := gutils.NewGoroutineTest(t, cancel)
-
+		const count = 10_000
 		var (
-			mu sync.Mutex
-			ns []int64
+			mu      sync.Mutex
+			pool    sync.WaitGroup
+			serials = make([]int64, 0, count)
 		)
 
 		ng, err := NewDefaultX509CertSerialNumGenerator()
 		require.NoError(t, err)
 
-		for i := 0; i < 10000; i++ {
-			// select {
-			// case <-ctx.Done():
-			// 	require.NoError(t, ctx.Err())
-			// default:
-			// }
-
-			pool.Go(func() error {
+		for range count {
+			pool.Go(func() {
 				n := ng.SerialNum()
-				require.Greater(t, n, int64(0))
 
 				mu.Lock()
-				ns = append(ns, n)
+				serials = append(serials, n)
 				mu.Unlock()
-
-				return nil
 			})
 		}
 
-		require.NoError(t, pool.Wait())
-
-		s := mapset.NewSet(ns...)
-		require.Equal(t, len(ns), s.Cardinality())
+		pool.Wait()
+		require.Len(t, serials, count)
+		unique := make(map[int64]struct{}, len(serials))
+		for _, n := range serials {
+			require.Greater(t, n, int64(0))
+			unique[n] = struct{}{}
+		}
+		require.Len(t, unique, len(serials))
 	})
 }
 

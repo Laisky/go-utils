@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	mapset "github.com/deckarep/golang-set/v3"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sync/errgroup"
@@ -15,28 +14,30 @@ import (
 // sequentially generated values carry timestamps no earlier than that of the first value.
 func TestUUID1(t *testing.T) {
 	t.Run("goroutine", func(t *testing.T) {
+		const count = 10_000
 		var (
 			mu   sync.Mutex
-			uids []string
+			pool sync.WaitGroup
+			uids = make([]string, 0, count)
 		)
 
-		var pool errgroup.Group
-		for i := 0; i < 10000; i++ {
-			pool.Go(func() error {
+		for range count {
+			pool.Go(func() {
 				uid := UUID1()
 
 				mu.Lock()
 				uids = append(uids, uid)
 				mu.Unlock()
-				return nil
 			})
 		}
 
-		require.NoError(t, pool.Wait())
-		require.Len(t, uids, 10000)
-
-		st := mapset.NewSet(uids...)
-		require.Equal(t, len(uids), st.Cardinality())
+		pool.Wait()
+		require.Len(t, uids, count)
+		unique := make(map[string]struct{}, len(uids))
+		for _, uid := range uids {
+			unique[uid] = struct{}{}
+		}
+		require.Len(t, unique, len(uids))
 	})
 
 	t.Run("monotonically time", func(t *testing.T) {
