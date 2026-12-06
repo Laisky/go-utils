@@ -18,11 +18,11 @@ golangci-lint never include it.
 | --- | --- |
 | `Test_HashBySm3` | `HashBySm3` (tongsuo binary) equals GmSSL SM3 for 0, 1, 55, 56, 64 bytes and 1 MiB. |
 | `TestTongsuo_SignBySM2SM3` | GmSSL SM2/SM3 signatures verify with `VerifyBySm2Sm3`; `SignBySm2Sm3` signatures verify with GmSSL. Both sides reject a modified signature and a modified message (go-utils reports `ErrSm2SignatureVerification`). |
-| `TestTongsuo_EncryptBySm4CbcBaisc` | The basic API ciphertext is plain SM4-CBC/PKCS#7 in both directions with GmSSL. The returned tag equals the HMAC-SHA256 over `iv \|\| ciphertext` described in `crypto/smtongsuo.md`, computed independently. A tag that does not match the IV is rejected. |
-| `TestTongsuo_Sm4CbcEnvelopeInterop` | The `"GUS4"` v1 envelope from `EncryptBySm4Cbc` decrypts with GmSSL plus standard-library HKDF/HMAC, using only the documented format. Envelopes built that way decrypt with `DecryptBySm4Cbc`. A modified IV is rejected. |
-| `TestTongsuo_NewPrikeyWithPassword` | tongsuo-go-sdk decrypts the encrypted key (wrong password rejected); the decrypted key matches `Prikey2Pubkey` and its `SignBySm2Sm3` signature verifies in GmSSL. GmSSL is expected to **reject** the key (see below). |
+| `TestTongsuo_EncryptBySm4CbcBasicV1` | The explicit BasicV1 API ciphertext is plain SM4-CBC/PKCS#7 in both directions with GmSSL. The returned tag equals the HMAC-SHA256 over `iv \|\| ciphertext` described in `crypto/smtongsuo.md`, computed independently. A tag that does not match the IV is rejected. |
+| `TestTongsuo_Sm4CbcEnvelopeInterop` | The `"GUS4"` v1 envelope from `EncryptBySm4CbcEnvelope` decrypts with GmSSL plus standard-library HKDF/HMAC, using only the documented format. Envelopes built that way decrypt with `DecryptBySm4CbcEnvelope`. A modified IV is rejected. |
+| `TestTongsuo_NewPrikeyPKCS8WithPassword` | tongsuo-go-sdk decrypts the encrypted key (wrong password rejected); the decrypted key matches `Prikey2Pubkey` and its `SignBySm2Sm3` signature verifies in GmSSL. GmSSL is expected to **reject** the key (see below). |
 
-Known incompatibility: `NewPrikeyWithPassword` writes PKCS#8
+Known incompatibility: `NewPrikeyPKCS8WithPassword` writes PKCS#8
 `ENCRYPTED PRIVATE KEY` (PBES2: PBKDF2-HMAC-SM3, 600000 iterations, SM4-CBC).
 GmSSL 3.1.1 still rejects it: Tongsuo (like OpenSSL 3) omits the optional `[0]`
 curve parameters from the inner `ECPrivateKey`, as RFC 5915 section 3

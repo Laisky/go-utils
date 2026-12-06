@@ -11,7 +11,7 @@ import (
 	"io"
 
 	"github.com/Laisky/errors/v2"
-	"github.com/cespare/xxhash"
+	"github.com/cespare/xxhash/v2"
 
 	"github.com/Laisky/go-utils/v7/internal/cryptowarn"
 )

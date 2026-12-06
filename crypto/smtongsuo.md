@@ -123,19 +123,21 @@ Operational failures (unparsable key or signature, subprocess errors) return
 other errors. A zero exit status without tongsuo's `Verified OK` confirmation
 is treated as a failure (fail closed).
 
-### Password-protected private keys (`NewPrikeyWithPassword`)
+### Password-protected private keys (SEC1 and PKCS#8)
 
-`NewPrikeyWithPassword` returns a PKCS#8 `ENCRYPTED PRIVATE KEY` PEM using PBES2
+`NewPrikeyPKCS8WithPassword` explicitly selects a PKCS#8
+`ENCRYPTED PRIVATE KEY` PEM using PBES2
 (RFC 8018): PBKDF2 with HMAC-SM3 (Tongsuo's `hmacWithSM3`, OID
 `1.2.156.10197.1.401.3.1` from GM/T 0091-2020), a random 16-byte salt and
 600,000 iterations, and SM4-CBC. The password reaches tongsuo only through the
 `-passout env:` variable and the unencrypted key only through stdin. Generating
 or loading such a key takes about half a second of PBKDF2 work by design.
 
-Earlier versions returned the legacy OpenSSL `EC PRIVATE KEY` format with
-`Proc-Type`/`DEK-Info` headers, whose key is derived with a single MD5 pass
-(`EVP_BytesToKey`). Existing legacy keys still load with tongsuo/OpenSSL
-(`pkey -passin env:VAR`). Upgrade them in place with:
+The deprecated `NewPrikeyWithPassword` still returns the historical encrypted
+SEC1 `EC PRIVATE KEY` PEM with `Proc-Type`/`DEK-Info` headers. Its legacy OpenSSL
+password derivation uses a single MD5 pass (`EVP_BytesToKey`). Existing legacy
+keys still load with tongsuo/OpenSSL (`pkey -passin env:VAR`). After verifying
+reader compatibility, migrate to a separate PKCS#8 output file with:
 
 ```sh
 tongsuo pkcs8 -topk8 -in legacy.key -passin env:OLD_PASS \
@@ -196,9 +198,9 @@ for example with `smx509.RevocationList.CheckSignatureFrom`, before distributing
 - `WithX509SignCSRExtKeyUsage(x509.ExtKeyUsageAny)` now yields only
   `anyExtendedKeyUsage`; request `ServerAuth`, `ClientAuth`, etc. explicitly.
 - `OpensslCertificateOutput` is deprecated and unused.
-- `NewPrikeyWithPassword` now returns `-----BEGIN ENCRYPTED PRIVATE KEY-----`
-  (PKCS#8 PBES2) instead of a legacy `EC PRIVATE KEY` with `Proc-Type`; load it
-  with any PKCS#8-aware reader (`tongsuo pkey -passin ...`).
+- `NewPrikeyWithPassword` keeps its encrypted SEC1 output. Opt into
+  `NewPrikeyPKCS8WithPassword` only after confirming that every reader, including
+  rollback versions, understands the PBES2, HMAC-SM3 and SM4-CBC parameters.
 - Tongsuo subprocess errors now contain a sanitized stderr excerpt instead of
   the full combined output; code that matched stdout text in errors must not.
 
@@ -694,7 +696,7 @@ requires the binary for the other (SM2/SM3/X.509) operations.
 | `EncryptBySm4Cbc` / `DecryptBySm4Cbc` | `iv || ciphertext || HMAC-SHA256(key, ciphertext)` | Deprecated; existing callers remain compatible |
 | `EncryptBySm4CbcBaisc` / `DecryptBySm4CbcBaisc` | Raw-key CBC plus ciphertext-only MAC; an omitted MAC skips verification | Deprecated; spelling and behavior are preserved |
 | `EncryptBySm4CbcEnvelope` / `DecryptBySm4CbcEnvelope` | Versioned `GUS4` envelope, derived keys, IV and ciphertext authenticated | Explicit opt-in for complete-message authentication |
-| `EncryptBySm4CbcBasicV1` / `DecryptBySm4CbcBasicV1` | Raw-key CBC plus a derived-key MAC of IV and ciphertext | Explicit opt-in MAC format; verification requires the supplied tag |
+| `EncryptBySm4CbcBasicV1` / `DecryptBySm4CbcBasicV1` | Raw-key CBC plus a derived-key MAC of IV and ciphertext | Explicit opt-in MAC format; supplied tags are verified; an empty tag skips integrity verification |
 
 The legacy public names do not silently adopt a new wire or MAC format. Separate
 Legacy helpers are retained for explicit migration, but are not a substitute for
