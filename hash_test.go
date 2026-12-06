@@ -15,7 +15,7 @@ import (
 
 	"github.com/Laisky/zap"
 	"github.com/Laisky/zap/zapcore"
-	"github.com/cespare/xxhash"
+	"github.com/cespare/xxhash/v2"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Laisky/go-utils/v7/log"

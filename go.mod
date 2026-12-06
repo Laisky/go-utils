@@ -10,8 +10,8 @@ require (
 	github.com/Laisky/graphql v1.0.7
 	github.com/Laisky/zap v1.27.1-0.20261006114731-55f41c2b5061
 	github.com/alexvec/go-bip39 v1.1.0
-	github.com/brianvoe/gofakeit/v6 v6.28.0
-	github.com/cespare/xxhash v1.1.0
+	github.com/brianvoe/gofakeit/v7 v7.18.11
+	github.com/cespare/xxhash/v2 v2.3.0
 	github.com/cloudflare/circl v1.6.5
 	github.com/corvus-ch/shamir v1.0.1
 	github.com/deckarep/golang-set/v2 v2.9.0
@@ -36,7 +36,7 @@ require (
 	github.com/xlzd/gotp v0.1.0
 	go.dedis.ch/kyber/v3 v3.1.0
 	go.uber.org/automaxprocs v1.6.0
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.50.0
 	golang.org/x/term v0.48.0
@@ -45,11 +45,9 @@ require (
 )
 
 require (
-	github.com/OneOfOne/xxhash v1.2.8 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd // indirect
 	github.com/modern-go/reflect2 v1.0.2 // indirect
-	github.com/spaolacci/murmur3 v1.1.0 // indirect
 	github.com/spf13/pflag v1.1.0 // indirect
 	github.com/stretchr/objx v0.8.0 // indirect
 	go.dedis.ch/fixbuf v1.0.3 // indirect
