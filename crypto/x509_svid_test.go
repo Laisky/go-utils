@@ -3,11 +3,15 @@ package crypto
 import (
 	"crypto"
 	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
+	"encoding/json"
 	"math/big"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -72,11 +76,37 @@ func TestX509SVIDIdentityGrammar(t *testing.T) {
 	require.Equal(t, id2048, parsed.URIs[0].String())
 }
 
+// svidTestRSAKey loads an ordinary test-only RSA key, then recomputes its CRT
+// cache from the mathematical key as fresh generation does. Its short dQ is
+// padded in that cache, but the PKCS#8 parser may store it without padding.
+func svidTestRSAKey(t *testing.T) *rsa.PrivateKey {
+	t.Helper()
+	data, err := os.ReadFile("testdata/svid_rsa_roundtrip.json")
+	require.NoError(t, err)
+	var fixture struct {
+		PKCS8 []byte `json:"private_key_pkcs8"`
+	}
+	require.NoError(t, json.Unmarshal(data, &fixture))
+	parsed, err := x509.ParsePKCS8PrivateKey(fixture.PKCS8)
+	require.NoError(t, err)
+	key, ok := parsed.(*rsa.PrivateKey)
+	require.True(t, ok, "fixture must contain an RSA private key")
+	require.Len(t, key.Precomputed.Dq.Bytes(), len(key.Primes[1].Bytes())-1)
+	recomputed := &rsa.PrivateKey{PublicKey: key.PublicKey, D: key.D, Primes: key.Primes}
+	recomputed.Precompute()
+	return recomputed
+}
+
 // TestX509SVIDIssuance exercises empty/populated subjects, every supported key family, and interoperability.
 func TestX509SVIDIssuance(t *testing.T) {
 	for _, algo := range []x509.SignatureAlgorithm{x509.SHA256WithRSA, x509.ECDSAWithSHA256, x509.PureEd25519} {
 		t.Run(algo.String(), func(t *testing.T) {
-			key := newCSRSignatureTestKey(t, algo)
+			var key crypto.Signer
+			if algo == x509.SHA256WithRSA {
+				key = svidTestRSAKey(t)
+			} else {
+				key = newCSRSignatureTestKey(t, algo)
+			}
 			ca := newCSRSignatureTestCA(t, key)
 			bundles := svidTestBundle("example.org", ca)
 			for _, cn := range []string{"", "optional display name"} {
@@ -98,7 +128,19 @@ func TestX509SVIDIssuance(t *testing.T) {
 				require.NoError(t, err)
 				decoded, err := Pem2Prikey(pemKey)
 				require.NoError(t, err)
-				require.Equal(t, key, decoded)
+				if original, ok := key.(*rsa.PrivateKey); ok {
+					// Compare mathematical key identity, not internal CRT caches.
+					restored, ok := decoded.(*rsa.PrivateKey)
+					require.True(t, ok, "PKCS#8 round trip must return an RSA private key")
+					require.True(t, original.Equal(restored), "PKCS#8 round trip changed the RSA key")
+					msg := []byte("SVID RSA key round trip")
+					digest := sha256.Sum256(msg)
+					signature, err := restored.Sign(rand.Reader, digest[:], crypto.SHA256)
+					require.NoError(t, err)
+					require.NoError(t, cert.CheckSignature(x509.SHA256WithRSA, msg, signature))
+				} else {
+					require.Equal(t, key, decoded)
+				}
 			}
 			csrDER, err := NewX509SVIDCSR(key, svidTestID)
 			require.NoError(t, err)
