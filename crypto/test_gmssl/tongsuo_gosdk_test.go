@@ -12,8 +12,8 @@ import (
 	tscrypto "github.com/tongsuo-project/tongsuo-go-sdk/crypto"
 )
 
-// TestTongsuo_NewPrikeyWithPassword verifies the password-encrypted SM2 private
-// key produced by Tongsuo.NewPrikeyWithPassword.
+// TestTongsuo_NewPrikeyPKCS8WithPassword verifies the password-encrypted SM2 private
+// key produced by Tongsuo.NewPrikeyPKCS8WithPassword.
 //
 // The key is a PKCS#8 "ENCRYPTED PRIVATE KEY" (PBES2: PBKDF2-HMAC-SM3 with a
 // high iteration count + SM4-CBC). tongsuo-go-sdk must decrypt it with the
@@ -29,13 +29,13 @@ import (
 // own PKCS#8 key, so a future GmSSL that accepts the format is noticed. The
 // PBKDF2-HMAC-SM3 content itself is cross-checked with the independent gmsm
 // parser in the parent module (TestTongsuoNewPrikeyWithPasswordUsesPKCS8PBES2).
-func TestTongsuo_NewPrikeyWithPassword(t *testing.T) {
+func TestTongsuo_NewPrikeyPKCS8WithPassword(t *testing.T) {
 	t.Parallel()
 	ins := newTongsuo(t)
 	ctx := t.Context()
 
 	password := "test-password"
-	encryptedPem, err := ins.NewPrikeyWithPassword(ctx, password)
+	encryptedPem, err := ins.NewPrikeyPKCS8WithPassword(ctx, password)
 	require.NoError(t, err)
 
 	block, rest := pem.Decode(encryptedPem)
