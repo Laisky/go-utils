@@ -447,7 +447,7 @@ fmt.Println(claims.Subject)
 
 HS256 requires at least 32 secret bytes. Persist/configure a real signing key through your key-management process; the generated example key is ephemeral. Keep algorithm selection trusted and define issuer, audience, expiry, subject, revocation, and authorization policy in the application. `ParseTokenWithoutValidate` only decodes untrusted data; never use it as proof of identity.
 
-[Implementation](../jwt/jwt.go) · [Package tests](../jwt)
+[Post-quantum JWT signing (RFC 9964)](../jwt/README.md) · [Implementation](../jwt/jwt.go) · [Package tests](../jwt)
 
 ## Log
 

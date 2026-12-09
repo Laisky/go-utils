@@ -66,7 +66,7 @@ func ParseTokenWithoutValidate(token string, payload jwt.Claims) (err error) {
 	return nil
 }
 
-// Type is token utils that support HS256/ES256
+// Type signs and verifies JWTs using the configured algorithm and keys.
 type Type struct {
 	secret,
 	priKey, pubKey []byte
@@ -79,6 +79,9 @@ type Option func(*Type) error
 // WithSignMethod set jwt signing method
 func WithSignMethod(method jwt.SigningMethod) Option {
 	return func(e *Type) error {
+		if _, ok := method.(mldsaSigningMethod); ok {
+			registerMLDSASigningMethods()
+		}
 		e.signingMethod = method
 		return nil
 	}
@@ -194,6 +197,9 @@ func (e *Type) Sign(claims jwt.Claims, opts ...DivideOption) (string, error) {
 	case SignMethodES256:
 		return e.SignByES256(claims, opts...)
 	}
+	if method, ok := e.signingMethod.(mldsaSigningMethod); ok {
+		return e.signMLDSA(method, claims, opts)
+	}
 
 	return "", errors.Errorf("unknown signmethod `%s`", e.signingMethod)
 }
@@ -259,6 +265,9 @@ func (e *Type) ParseClaims(token string, claimsPtr jwt.Claims, opts ...DivideOpt
 	case SignMethodES256:
 		return e.ParseClaimsByES256(token, claimsPtr, opts...)
 	default:
+		if method, ok := e.signingMethod.(mldsaSigningMethod); ok {
+			return e.parseMLDSA(method, token, claimsPtr, opts)
+		}
 		return errors.Errorf("unknown sign method `%s`", e.signingMethod)
 	}
 }

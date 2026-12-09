@@ -1,0 +1,166 @@
+package jwt
+
+import (
+	"bytes"
+	"crypto/mldsa"
+	"crypto/x509"
+	"encoding/pem"
+	"reflect"
+	"sync"
+
+	"github.com/Laisky/errors/v2"
+	"github.com/golang-jwt/jwt/v5"
+)
+
+// mldsaSigningMethod adapts pure ML-DSA to golang-jwt using RFC 9964 identifiers.
+type mldsaSigningMethod string
+
+const (
+	// SignMethodMLDSA44 selects the RFC 9964 ML-DSA-44 signature algorithm.
+	SignMethodMLDSA44 mldsaSigningMethod = "ML-DSA-44"
+	// SignMethodMLDSA65 selects the RFC 9964 ML-DSA-65 signature algorithm.
+	SignMethodMLDSA65 mldsaSigningMethod = "ML-DSA-65"
+	// SignMethodMLDSA87 selects the RFC 9964 ML-DSA-87 signature algorithm.
+	SignMethodMLDSA87 mldsaSigningMethod = "ML-DSA-87"
+)
+
+// registerMLDSASigningMethods enables the compact parser only when a caller
+// opts into ML-DSA. Leave any existing adapter registered by the application.
+var registerMLDSASigningMethods = sync.OnceFunc(func() {
+	for _, method := range []mldsaSigningMethod{SignMethodMLDSA44, SignMethodMLDSA65, SignMethodMLDSA87} {
+		if jwt.GetSigningMethod(method.Alg()) == nil {
+			jwt.RegisterSigningMethod(method.Alg(), func() jwt.SigningMethod { return method })
+		}
+	}
+})
+
+// Alg returns the JOSE algorithm identifier for method.
+func (method mldsaSigningMethod) Alg() string {
+	return string(method)
+}
+
+// parameters returns the Go parameter set associated with method.
+func (method mldsaSigningMethod) parameters() mldsa.Parameters {
+	switch method {
+	case SignMethodMLDSA44:
+		return mldsa.MLDSA44()
+	case SignMethodMLDSA65:
+		return mldsa.MLDSA65()
+	case SignMethodMLDSA87:
+		return mldsa.MLDSA87()
+	default:
+		return mldsa.Parameters{}
+	}
+}
+
+// Sign signs input using a PKCS#8 private key in a PRIVATE KEY PEM block and
+// returns the raw signature.
+func (method mldsaSigningMethod) Sign(input string, key any) ([]byte, error) {
+	der, err := decodeMLDSAKey(key, "PRIVATE KEY")
+	if err != nil {
+		return nil, errors.Wrap(err, "decode ML-DSA private key")
+	}
+	parsed, err := x509.ParsePKCS8PrivateKey(der)
+	if err != nil {
+		return nil, errors.Wrap(err, "parse ML-DSA private key")
+	}
+	privateKey, ok := parsed.(*mldsa.PrivateKey)
+	if !ok || privateKey.PublicKey().Parameters() != method.parameters() {
+		return nil, errors.Errorf("private key does not match %s", method.Alg())
+	}
+
+	// RFC 9964 signs the entire JWS signing input using pure ML-DSA, with
+	// no prehash and an empty context.
+	signature, err := privateKey.Sign(nil, []byte(input), &mldsa.Options{})
+	if err != nil {
+		return nil, errors.Wrapf(err, "sign input with %s", method.Alg())
+	}
+	return signature, nil
+}
+
+// Verify verifies input and signature using an SPKI public key in a PUBLIC KEY
+// PEM block and returns an error if either the key or signature is invalid.
+func (method mldsaSigningMethod) Verify(input string, signature []byte, key any) error {
+	der, err := decodeMLDSAKey(key, "PUBLIC KEY")
+	if err != nil {
+		return errors.Wrap(err, "decode ML-DSA public key")
+	}
+	parsed, err := x509.ParsePKIXPublicKey(der)
+	if err != nil {
+		return errors.Wrap(err, "parse ML-DSA public key")
+	}
+	publicKey, ok := parsed.(*mldsa.PublicKey)
+	if !ok || publicKey.Parameters() != method.parameters() {
+		return errors.Errorf("public key does not match %s", method.Alg())
+	}
+	if err := mldsa.Verify(publicKey, []byte(input), signature, &mldsa.Options{}); err != nil {
+		return errors.Wrapf(err, "verify input with %s", method.Alg())
+	}
+	return nil
+}
+
+// decodeMLDSAKey extracts the DER key from a single PEM block of the given type.
+func decodeMLDSAKey(key any, blockType string) ([]byte, error) {
+	data, ok := key.([]byte)
+	if !ok {
+		return nil, errors.Errorf("expected a %s PEM byte slice", blockType)
+	}
+	data = bytes.TrimSpace(data)
+	block, rest := pem.Decode(data)
+	if block == nil || block.Type != blockType || len(block.Headers) != 0 ||
+		len(bytes.TrimSpace(rest)) != 0 || !bytes.HasPrefix(data, []byte("-----BEGIN "+blockType+"-----")) {
+		return nil, errors.Errorf("expected one unencrypted %s PEM block", blockType)
+	}
+	return block.Bytes, nil
+}
+
+// mldsaKeyOptions applies opts on top of the configured PEM keys.
+func (e *Type) mldsaKeyOptions(opts []DivideOption) (*divideOpt, error) {
+	opt := &divideOpt{priKey: e.priKey, pubKey: e.pubKey}
+	for _, apply := range opts {
+		if err := apply(opt); err != nil {
+			return nil, errors.Wrap(err, "apply ML-DSA key option")
+		}
+	}
+	return opt, nil
+}
+
+// signMLDSA signs claims with method and the configured or per-call private key.
+func (e *Type) signMLDSA(method mldsaSigningMethod, claims jwt.Claims, opts []DivideOption) (string, error) {
+	if claims == nil || (reflect.ValueOf(claims).Kind() == reflect.Pointer && reflect.ValueOf(claims).IsNil()) {
+		return "", errors.New("ML-DSA claims must not be nil")
+	}
+	opt, err := e.mldsaKeyOptions(opts)
+	if err != nil {
+		return "", errors.Wrap(err, "configure ML-DSA signing")
+	}
+	signed, err := jwt.NewWithClaims(method, claims).SignedString(opt.priKey)
+	if err != nil {
+		return "", errors.Wrapf(err, "sign JWT with %s", method.Alg())
+	}
+	return signed, nil
+}
+
+// parseMLDSA parses token into claims using only method and the configured or
+// per-call public key.
+func (e *Type) parseMLDSA(method mldsaSigningMethod, token string, claims jwt.Claims, opts []DivideOption) error {
+	if reflect.ValueOf(claims).IsNil() {
+		return errors.New("ML-DSA claims pointer must not be nil")
+	}
+	opt, err := e.mldsaKeyOptions(opts)
+	if err != nil {
+		return errors.Wrap(err, "configure ML-DSA verification")
+	}
+	_, err = jwt.ParseWithClaims(token, claims, func(parsed *jwt.Token) (any, error) {
+		// WithValidMethods pins the header. Check the adapter as well because
+		// golang-jwt's registry is shared with the rest of the application.
+		if registered, ok := parsed.Method.(mldsaSigningMethod); !ok || registered != method {
+			return nil, errors.New("unexpected ML-DSA signing method")
+		}
+		return opt.pubKey, nil
+	}, issuedAtValidationOptions(method)...)
+	if err != nil {
+		return errors.Wrapf(err, "parse JWT with %s", method.Alg())
+	}
+	return nil
+}
