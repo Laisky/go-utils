@@ -141,3 +141,21 @@ func TestMLDSAJWTRegistryIdentity(t *testing.T) {
 	jwtv5.RegisterSigningMethod(method.Alg(), func() jwtv5.SigningMethod { return alternateMLDSAAdapter{method} })
 	require.ErrorContains(t, instance.ParseClaims(token, &jwtv5.RegisteredClaims{}), "unexpected ML-DSA signing method")
 }
+
+// TestMLDSAJWTProtectedAlgorithm verifies that a separately registered alias
+// cannot change the configured algorithm in the protected header.
+func TestMLDSAJWTProtectedAlgorithm(t *testing.T) {
+	const method = SignMethodMLDSA65
+	const alias = "go-utils-test-mldsa-alias"
+	privatePEM, publicPEM := mldsaJWTTestKeys(t, mldsa.MLDSA65())
+	instance, err := New(WithSignMethod(method), WithPubKeyByte(publicPEM))
+	require.NoError(t, err)
+
+	jwtv5.RegisterSigningMethod(alias, func() jwtv5.SigningMethod { return method })
+	t.Cleanup(func() { jwtv5.RegisterSigningMethod(alias, func() jwtv5.SigningMethod { return nil }) })
+	token := jwtv5.NewWithClaims(method, jwtv5.RegisteredClaims{})
+	token.Header["alg"] = alias
+	signed, err := token.SignedString(privatePEM)
+	require.NoError(t, err)
+	require.ErrorContains(t, instance.ParseClaims(signed, &jwtv5.RegisteredClaims{}), "unexpected ML-DSA algorithm")
+}

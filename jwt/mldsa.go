@@ -152,8 +152,11 @@ func (e *Type) parseMLDSA(method mldsaSigningMethod, token string, claims jwt.Cl
 		return errors.Wrap(err, "configure ML-DSA verification")
 	}
 	_, err = jwt.ParseWithClaims(token, claims, func(parsed *jwt.Token) (any, error) {
-		// WithValidMethods pins the header. Check the adapter as well because
-		// golang-jwt's registry is shared with the rest of the application.
+		// WithValidMethods pins the adapter's identifier. Also pin the actual
+		// protected header and the adapter type independently of the registry.
+		if algorithm, ok := parsed.Header["alg"].(string); !ok || algorithm != method.Alg() {
+			return nil, errors.New("unexpected ML-DSA algorithm")
+		}
 		if registered, ok := parsed.Method.(mldsaSigningMethod); !ok || registered != method {
 			return nil, errors.New("unexpected ML-DSA signing method")
 		}
