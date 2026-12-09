@@ -212,7 +212,8 @@
       "TestMLDSAProcessLifecycle",
       "TestMLDSACompactHeaderPolicy",
       "TestMLDSANilClaims",
-      "TestMLDSAConfiguredPEMReplacement"
+      "TestMLDSAConfiguredPEMReplacement",
+      "TestMLDSAPEMEnvelope"
     ]
   }
 ]

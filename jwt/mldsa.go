@@ -105,9 +105,14 @@ func decodeMLDSAKey(key any, blockType string) ([]byte, error) {
 		return nil, errors.Errorf("expected a %s PEM byte slice", blockType)
 	}
 	data = bytes.TrimSpace(data)
+	// pem.Decode searches for a valid block and may skip a malformed one.
+	begin, body, _ := bytes.Cut(data, []byte("\n"))
+	if !bytes.Equal(bytes.TrimRight(begin, "\r \t"), []byte("-----BEGIN "+blockType+"-----")) ||
+		bytes.Contains(body, []byte("-----BEGIN ")) {
+		return nil, errors.Errorf("expected one unencrypted %s PEM block", blockType)
+	}
 	block, rest := pem.Decode(data)
-	if block == nil || block.Type != blockType || len(block.Headers) != 0 ||
-		len(bytes.TrimSpace(rest)) != 0 || !bytes.HasPrefix(data, []byte("-----BEGIN "+blockType+"-----")) {
+	if block == nil || block.Type != blockType || len(block.Headers) != 0 || len(bytes.TrimSpace(rest)) != 0 {
 		return nil, errors.Errorf("expected one unencrypted %s PEM block", blockType)
 	}
 	return block.Bytes, nil

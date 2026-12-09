@@ -1,6 +1,7 @@
 package jwt
 
 import (
+	"bytes"
 	"crypto/mldsa"
 	"crypto/x509"
 	"encoding/base64"
@@ -158,4 +159,40 @@ func TestMLDSAJWTProtectedAlgorithm(t *testing.T) {
 	signed, err := token.SignedString(privatePEM)
 	require.NoError(t, err)
 	require.ErrorContains(t, instance.ParseClaims(signed, &jwtv5.RegisteredClaims{}), "unexpected ML-DSA algorithm")
+}
+
+// TestMLDSAPEMEnvelope checks the key format separately from key trust or JWT verification.
+func TestMLDSAPEMEnvelope(t *testing.T) {
+	for _, blockType := range []string{"PRIVATE KEY", "PUBLIC KEY"} {
+		t.Run(blockType, func(t *testing.T) {
+			// These are inert format fixtures, not cryptographic keys.
+			fixture := []byte("fixture bytes")
+			block := pem.EncodeToMemory(&pem.Block{Type: blockType, Bytes: fixture})
+			wrapped := "\n\t " + strings.ReplaceAll(string(block), "\n", "\r\n") + " \t\n"
+			decoded, err := decodeMLDSAKey([]byte(wrapped), blockType)
+			require.NoError(t, err)
+			require.Equal(t, fixture, decoded)
+
+			begin := "-----BEGIN " + blockType + "-----"
+			for _, tc := range []struct {
+				name  string
+				input []byte
+			}{
+				{"extra opener", bytes.Join([][]byte{[]byte(begin), block}, []byte("\n"))},
+				{"malformed first line", bytes.Join([][]byte{[]byte(begin + "junk"), block}, []byte("\n"))},
+				{"duplicate envelope", bytes.Join([][]byte{block, block}, nil)},
+				{"leading text", bytes.Join([][]byte{[]byte("fixture preamble"), block}, []byte("\n"))},
+				{"trailing text", bytes.Join([][]byte{block, []byte("fixture epilogue")}, nil)},
+				{"headers", pem.EncodeToMemory(&pem.Block{
+					Type: blockType, Bytes: fixture, Headers: map[string]string{"Info": "fixture"},
+				})},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					decoded, err := decodeMLDSAKey(tc.input, blockType)
+					require.ErrorContains(t, err, "expected one unencrypted "+blockType+" PEM block")
+					require.Nil(t, decoded)
+				})
+			}
+		})
+	}
 }
