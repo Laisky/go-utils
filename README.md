@@ -99,7 +99,7 @@ The entries below are **packages within one Go module**, not independently versi
 | `crypto/kms`, `crypto/kms/mem` | A key-management interface and an in-process multi-key implementation. | [Key lifecycle and encryption](docs/modules.md#kms) |
 | `crypto/threshold/shamir` | Split a secret into shares and reconstruct it from a sufficient subset. | [Share creation and recovery](docs/modules.md#shamir-secret-sharing) |
 | `crypto/threshold/signature` | Generate threshold RSA key shares, combine signatures, and verify them. | [Threshold-signature workflow](docs/modules.md#threshold-signatures) |
-| `jwt` | HS256/ES256 signing and verification; RS256 verification; per-operation key selection. | [Sign and verify claims](docs/modules.md#jwt) |
+| `jwt` | HS256/ES256 and opt-in ML-DSA signing and verification; RS256 verification; per-operation key selection. | [Sign and verify claims](docs/modules.md#jwt) |
 | `log` | Structured Zap logging, runtime levels, sampling, UTC daily rotation, and retention. | [Logger setup](docs/modules.md#log) |
 | `email` | SMTP delivery with verified TLS by default and explicit transport options. | [Send a notification](docs/modules.md#email) |
 | `json` | JSON encoding/decoding helpers, including string output and comment-aware input helpers. | [JSON usage](docs/modules.md#json) |

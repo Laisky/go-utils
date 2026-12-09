@@ -204,5 +204,16 @@
       "TestOptionalChangesNeverFail",
       "TestMissingLocks"
     ]
+  },
+  {
+    "package": "./jwt",
+    "tests": [
+      "TestRFC9964MLDSAJWT",
+      "TestMLDSAProcessLifecycle",
+      "TestMLDSACompactHeaderPolicy",
+      "TestMLDSANilClaims",
+      "TestMLDSAConfiguredPEMReplacement",
+      "TestMLDSAPEMEnvelope"
+    ]
   }
 ]
