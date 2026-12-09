@@ -6,7 +6,6 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"reflect"
-	"sync"
 
 	"github.com/Laisky/errors/v2"
 	"github.com/golang-jwt/jwt/v5"
@@ -24,15 +23,15 @@ const (
 	SignMethodMLDSA87 mldsaSigningMethod = "ML-DSA-87"
 )
 
-// registerMLDSASigningMethods enables the compact parser only when a caller
-// opts into ML-DSA. Leave any existing adapter registered by the application.
-var registerMLDSASigningMethods = sync.OnceFunc(func() {
+// init enables compact JWT decoding for the three RFC 9964 methods.
+// Leave any existing adapter registered by another package.
+func init() {
 	for _, method := range []mldsaSigningMethod{SignMethodMLDSA44, SignMethodMLDSA65, SignMethodMLDSA87} {
 		if jwt.GetSigningMethod(method.Alg()) == nil {
 			jwt.RegisterSigningMethod(method.Alg(), func() jwt.SigningMethod { return method })
 		}
 	}
-})
+}
 
 // Alg returns the JOSE algorithm identifier for method.
 func (method mldsaSigningMethod) Alg() string {
@@ -125,9 +124,23 @@ func (e *Type) mldsaKeyOptions(opts []DivideOption) (*divideOpt, error) {
 	return opt, nil
 }
 
+// nilMLDSAClaims checks whether claims is nil, including concrete nil-capable values.
+func nilMLDSAClaims(claims jwt.Claims) bool {
+	if claims == nil {
+		return true
+	}
+	value := reflect.ValueOf(claims)
+	switch value.Kind() { //nolint:exhaustive // IsNil only supports nil-capable kinds.
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return value.IsNil()
+	default:
+		return false
+	}
+}
+
 // signMLDSA signs claims with method and the configured or per-call private key.
 func (e *Type) signMLDSA(method mldsaSigningMethod, claims jwt.Claims, opts []DivideOption) (string, error) {
-	if claims == nil || (reflect.ValueOf(claims).Kind() == reflect.Pointer && reflect.ValueOf(claims).IsNil()) {
+	if nilMLDSAClaims(claims) {
 		return "", errors.New("ML-DSA claims must not be nil")
 	}
 	opt, err := e.mldsaKeyOptions(opts)
@@ -144,9 +157,6 @@ func (e *Type) signMLDSA(method mldsaSigningMethod, claims jwt.Claims, opts []Di
 // parseMLDSA parses token into claims using only method and the configured or
 // per-call public key.
 func (e *Type) parseMLDSA(method mldsaSigningMethod, token string, claims jwt.Claims, opts []DivideOption) error {
-	if reflect.ValueOf(claims).IsNil() {
-		return errors.New("ML-DSA claims pointer must not be nil")
-	}
 	opt, err := e.mldsaKeyOptions(opts)
 	if err != nil {
 		return errors.Wrap(err, "configure ML-DSA verification")
@@ -159,6 +169,14 @@ func (e *Type) parseMLDSA(method mldsaSigningMethod, token string, claims jwt.Cl
 		}
 		if registered, ok := parsed.Method.(mldsaSigningMethod); !ok || registered != method {
 			return nil, errors.New("unexpected ML-DSA signing method")
+		}
+		if _, present := parsed.Header["crit"]; present {
+			return nil, errors.New("unsupported ML-DSA JOSE header: crit")
+		}
+		if value, present := parsed.Header["b64"]; present {
+			if encoded, ok := value.(bool); !ok || !encoded {
+				return nil, errors.New("unsupported ML-DSA JOSE header: b64 must be true when present")
+			}
 		}
 		return opt.pubKey, nil
 	}, issuedAtValidationOptions(method)...)

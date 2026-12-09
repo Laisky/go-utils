@@ -10,6 +10,7 @@ profile approved for your environment and a currently patched Go release.
 | --- | --- | --- |
 | TLS 1.3 key exchange | 1.27+ | `NewPQCTLSConfig` with any of the three [RFC 10024][tls-hybrid] hybrid groups. Also supports pure `tls.MLKEM1024`. |
 | Detached signatures | 1.27+ | Standard `crypto/mldsa`, with FIPS 204 parameter sets ML-DSA-44, -65, or -87 and optional application context. Sign the actual message, not an ad-hoc hash. |
+| Signed JWTs | 1.27+ | [Opt-in RFC 9964 compact ML-DSA JWTs](../jwt/README.md), using trusted PEM keys and explicit algorithm selection. Signatures do not encrypt claims. |
 | PKI | 1.27+ | ML-DSA keys in the existing PKCS#8/PKIX PEM and DER helpers, certificate and CSR creation, authenticated CSR issuance, CRL creation and verification, and TLS authentication. Uses Go X.509 and [RFC 9881][mldsa-x509] encodings. |
 | Asymmetric encryption | 1.27+ | `SealByPQCHPKE` / `OpenByPQCHPKE` with an explicit Go `crypto/hpke` recipient key. Supported KEMs: ML-KEM-768, ML-KEM-1024, and their Go-supported P-256, X25519 and P-384 hybrid profiles. |
 | Raw key establishment | 1.27+ | Standard `crypto/mlkem` ML-KEM-768/-1024, and opt-in `crypto/pqc.MLKEM512` via CIRCL ([FIPS 203][mlkem]). Prefer TLS or HPKE when the protocol supports it. |
@@ -113,8 +114,13 @@ authenticated metadata. Keep raw private key exports protected.
    Reissue certificates and re-encrypt or re-sign historical data as a
    separate authorized operation, not as part of a library upgrade.
 
-No JOSE/JWT algorithm is registered, and no SSH, threshold-RSA, SM-family,
-KMS format, platform code-signing, or HSM migration is implied. Stateful LMS/XMSS schemes are outside this change.
+ML-DSA JWT readers must be deployed before switching issuance. Keep the
+issuer and trusted verification keys separated; never fall back after failed
+verification. [The JWT guide](../jwt/README.md) describes process-global
+recognition, strict verification, PEM provisioning and header size limits.
+JWK/JWKS discovery and downstream migration are not included. No SSH,
+threshold-RSA, SM-family, KMS format, platform code-signing, or HSM migration
+is implied. Stateful LMS/XMSS schemes are outside this change.
 
 [advisory]: https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/
 [tls-hybrid]: https://www.rfc-editor.org/rfc/rfc10024

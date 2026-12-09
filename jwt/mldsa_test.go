@@ -14,7 +14,7 @@ import (
 )
 
 // mldsaJWTTestKeys generates the private and public PEM fixtures for params.
-func mldsaJWTTestKeys(t *testing.T, params mldsa.Parameters) ([]byte, []byte) {
+func mldsaJWTTestKeys(t testing.TB, params mldsa.Parameters) ([]byte, []byte) {
 	t.Helper()
 	key, err := mldsa.GenerateKey(params)
 	require.NoError(t, err)

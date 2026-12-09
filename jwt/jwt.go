@@ -2,12 +2,12 @@
 package jwt
 
 import (
+	"reflect"
+
 	"github.com/Laisky/errors/v2"
 	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/Laisky/go-utils/v7/internal/cryptowarn"
-
-	gutils "github.com/Laisky/go-utils/v7"
 )
 
 var (
@@ -57,7 +57,8 @@ type JWT interface {
 	ParseClaimsByRS256(token string, claimsPtr jwt.Claims, opts ...DivideOption) error
 }
 
-// ParseTokenWithoutValidate parse and get payload without validate jwt token
+// ParseTokenWithoutValidate decodes token into payload without verifying its
+// signature or validating claims. Never use the result for authentication or authorization.
 func ParseTokenWithoutValidate(token string, payload jwt.Claims) (err error) {
 	_, _, err = new(jwt.Parser).ParseUnverified(token, payload)
 	if err != nil {
@@ -79,9 +80,6 @@ type Option func(*Type) error
 // WithSignMethod set jwt signing method
 func WithSignMethod(method jwt.SigningMethod) Option {
 	return func(e *Type) error {
-		if _, ok := method.(mldsaSigningMethod); ok {
-			registerMLDSASigningMethods()
-		}
 		e.signingMethod = method
 		return nil
 	}
@@ -186,6 +184,11 @@ func New(opts ...Option) (*Type, error) {
 		}
 	}
 
+	if method, ok := e.signingMethod.(mldsaSigningMethod); ok {
+		if registered, ok := jwt.GetSigningMethod(method.Alg()).(mldsaSigningMethod); !ok || registered != method {
+			return nil, errors.Errorf("%s signing method registry conflict; use the go-utils adapter", method.Alg())
+		}
+	}
 	return e, nil
 }
 
@@ -255,8 +258,8 @@ func (e *Type) SignByES256(claims jwt.Claims, opts ...DivideOption) (string, err
 
 // ParseClaims parse token to claims
 func (e *Type) ParseClaims(token string, claimsPtr jwt.Claims, opts ...DivideOption) error {
-	if !gutils.IsPtr(claimsPtr) {
-		return errors.New("claimsPtr must be a pointer")
+	if dest := reflect.ValueOf(claimsPtr); dest.Kind() != reflect.Pointer || dest.IsNil() {
+		return errors.New("claimsPtr must be a non-nil pointer")
 	}
 
 	switch e.signingMethod {
