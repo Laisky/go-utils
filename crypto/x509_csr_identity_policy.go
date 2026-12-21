@@ -31,15 +31,15 @@ func NewX509CertByCSRWithPolicy(parent *x509.Certificate, prikey crypto.PrivateK
 	csrDER []byte, policy X509CSRIdentityPolicy, opts ...SignCSROption) ([]byte, error) {
 	request, err := authorizeX509CSRRequest(csrDER, policy)
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "prepare CSR for certificate issuance")
 	}
 	if err := validateX509CSRSigner(parent, prikey); err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "validate certificate CSR signer")
 	}
 	options := append(append([]SignCSROption(nil), opts...), preserveX509CSRSubjectAltName(request))
 	der, err := signAuthenticatedX509CSR(parent, prikey, request, true, options...)
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "sign policy certificate CSR")
 	}
 	der, err = authorizeX509IssuedCertificate(der, policy)
 	return finishAcceptedX509CSR(request, der, err)
@@ -53,16 +53,16 @@ func NewX509SVIDByCSRWithPolicy(parent *x509.Certificate, prikey crypto.PrivateK
 	csrDER []byte, authorizedID string, policy X509CSRIdentityPolicy, opts ...SignCSROption) ([]byte, error) {
 	request, err := authorizeX509CSRRequest(csrDER, policy)
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "prepare CSR for SVID issuance")
 	}
 	id, err := ParseX509SVIDID(authorizedID)
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "validate authorized X.509-SVID identity")
 	}
 	options := append(append([]SignCSROption(nil), opts...), preserveX509CSRSubjectAltName(request))
 	der, err := issueAuthenticatedX509SVID(parent, prikey, request, id, options...)
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "sign policy X.509-SVID CSR")
 	}
 	der, err = authorizeX509IssuedCertificate(der, policy)
 	return finishAcceptedX509CSR(request, der, err)
@@ -107,7 +107,7 @@ func authorizeX509CSRRequest(csrDER []byte, policy X509CSRIdentityPolicy) (*x509
 		return nil, errors.Wrap(err, "verify policy CSR possession")
 	}
 	if err := validateX509IdentitySAN(csr.RawSubject, csr.Extensions, false, true); err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "validate CSR identity claims")
 	}
 	snapshot, err := x509.ParseCertificateRequest(bytes.Clone(der))
 	if err != nil {
@@ -126,13 +126,13 @@ func authorizeX509IssuedCertificate(der []byte, policy X509CSRIdentityPolicy) ([
 		return nil, errors.Wrap(err, "parse issued identity policy certificate")
 	}
 	if err := validateX509IdentitySAN(cert.RawSubject, cert.Extensions, true, true); err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "validate issued certificate identity claims")
 	}
 	if bytes.Equal(cert.RawSubject, []byte{0x30, 0}) && (cert.IsCA || cert.KeyUsage&x509.KeyUsageCRLSign != 0) {
 		return nil, errors.New("CA and CRL signing certificates require a nonempty Subject")
 	}
 	if err := validateX509Issuer(cert.RawIssuer); err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "validate policy certificate issuer")
 	}
 	if err := policy.AuthorizeCertificate(cert); err != nil {
 		return nil, errors.Wrap(err, "authorize issued certificate identities")

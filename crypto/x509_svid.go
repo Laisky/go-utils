@@ -40,11 +40,11 @@ func ValidateX509SVID(cert *x509.Certificate) (spiffeid.ID, error) {
 		return spiffeid.ID{}, errors.Wrap(err, "parse X.509-SVID certificate DER")
 	}
 	if err := validateX509Issuer(parsed.RawIssuer); err != nil {
-		return spiffeid.ID{}, err
+		return spiffeid.ID{}, errors.Wrap(err, "validate X.509-SVID issuer")
 	}
 	id, err := x509SVIDURI(parsed.Extensions)
 	if err != nil {
-		return spiffeid.ID{}, err
+		return spiffeid.ID{}, errors.Wrap(err, "validate X.509-SVID leaf identity")
 	}
 	if parsed.IsCA || parsed.KeyUsage&(x509.KeyUsageCertSign|x509.KeyUsageCRLSign) != 0 {
 		return spiffeid.ID{}, errors.New("X.509-SVID leaf cannot sign certificates or CRLs")
@@ -114,12 +114,13 @@ func x509SVIDRawURIs(extensions []pkix.Extension) ([]string, error) {
 func x509SVIDURI(extensions []pkix.Extension) (spiffeid.ID, error) {
 	uris, err := x509SVIDRawURIs(extensions)
 	if err != nil {
-		return spiffeid.ID{}, err
+		return spiffeid.ID{}, errors.Wrap(err, "read X.509-SVID URI SAN")
 	}
 	if len(uris) != 1 {
 		return spiffeid.ID{}, errors.New("X.509-SVID requires exactly one URI SAN")
 	}
-	return ParseX509SVIDID(uris[0])
+	id, err := ParseX509SVIDID(uris[0])
+	return id, errors.Wrap(err, "parse X.509-SVID URI SAN identity")
 }
 
 // NewX509SVID creates a Go X.509 leaf for the caller-authorized SPIFFE ID.
@@ -131,7 +132,7 @@ func x509SVIDURI(extensions []pkix.Extension) (spiffeid.ID, error) {
 func NewX509SVID(prikey crypto.PrivateKey, authorizedID string, opts ...X509CertOption) ([]byte, error) {
 	id, err := ParseX509SVIDID(authorizedID)
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "validate authorized X.509-SVID identity")
 	}
 	defaults := []X509CertOption{
 		WithX509CertURIs(id.URL()),
@@ -150,7 +151,7 @@ func NewX509SVID(prikey crypto.PrivateKey, authorizedID string, opts ...X509Cert
 func NewX509SVIDCSR(prikey crypto.PrivateKey, requestedID string, opts ...X509CSROption) ([]byte, error) {
 	id, err := ParseX509SVIDID(requestedID)
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "validate requested X.509-SVID identity")
 	}
 	defaults := []X509CSROption{
 		WithX509CSRURIs(id.URL()),
@@ -166,7 +167,7 @@ func NewX509SVIDCSR(prikey crypto.PrivateKey, requestedID string, opts ...X509CS
 	}
 	actualID, err := x509SVIDURI(csr.Extensions)
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "validate final X.509-SVID CSR identity")
 	}
 	if actualID != id {
 		return nil, errors.New("final CSR SPIFFE ID differs from requested identity")
@@ -186,7 +187,7 @@ func NewX509SVIDByCSR(parent *x509.Certificate, prikey crypto.PrivateKey, csrDER
 	authorizedID string, opts ...SignCSROption) ([]byte, error) {
 	id, err := ParseX509SVIDID(authorizedID)
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "validate authorized X.509-SVID identity")
 	}
 	csr, err := x509.ParseCertificateRequest(csrDER)
 	if err != nil {
@@ -205,7 +206,7 @@ func issueAuthenticatedX509SVID(parent *x509.Certificate, prikey crypto.PrivateK
 	id spiffeid.ID, opts ...SignCSROption) ([]byte, error) {
 	requestedID, err := x509SVIDURI(csr.Extensions)
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "validate CSR SPIFFE identity")
 	}
 	if requestedID != id {
 		return nil, errors.New("CSR SPIFFE ID is not the authorized identity")
@@ -261,7 +262,7 @@ func VerifyX509SVID(certs []*x509.Certificate, bundles x509bundle.Source,
 	}
 	profileID, err := ValidateX509SVID(parsed[0])
 	if err != nil {
-		return spiffeid.ID{}, nil, err
+		return spiffeid.ID{}, nil, errors.Wrap(err, "validate X.509-SVID chain leaf profile")
 	}
 	if bundles == nil {
 		return spiffeid.ID{}, nil, errors.New("X.509-SVID bundle source is required")
@@ -356,11 +357,11 @@ func VerifyX509SVIDForID(certs []*x509.Certificate, bundles x509bundle.Source, e
 	opts ...x509svid.VerifyOption) ([][]*x509.Certificate, error) {
 	expected, err := ParseX509SVIDID(expectedID)
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "validate expected X.509-SVID identity")
 	}
 	id, chains, err := VerifyX509SVID(certs, bundles, opts...)
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "verify X.509-SVID for expected identity")
 	}
 	if id != expected {
 		return nil, errors.New("authenticated SPIFFE ID is not authorized")

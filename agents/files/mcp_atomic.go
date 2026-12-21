@@ -23,7 +23,7 @@ func (storage *MCPStorage) AtomicOwner() Storage { return storage }
 // transport failure or malformed response never triggers legacy fallback.
 func (storage *MCPStorage) SnapshotAtomic(ctx context.Context, project, root string) (AtomicSnapshot, error) {
 	if err := validateFilePath(project, root); err != nil {
-		return AtomicSnapshot{}, err
+		return AtomicSnapshot{}, errors.Wrap(err, "validate atomic snapshot location")
 	}
 	var out AtomicSnapshot
 	err := storage.callWithRetry(ctx, snapshotAtomicTool, map[string]any{"project": project, "root": root}, &out)
@@ -51,7 +51,7 @@ func (storage *MCPStorage) CommitAtomic(
 	ctx context.Context, project, root, revision, requestID string, operations []AtomicMutation,
 ) error {
 	if err := validateFilePath(project, root); err != nil {
-		return err
+		return errors.Wrap(err, "validate atomic commit location")
 	}
 	if revision == "" || requestID == "" {
 		return errors.New("atomic revision and request ID are required")

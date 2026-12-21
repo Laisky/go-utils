@@ -256,7 +256,7 @@ func (o *x509CSROption) applyOpts(opts ...X509CSROption) (*x509CSROption, error)
 // X509CsrOption2Template convert X509CSROption to x509.CertificateRequest
 func X509CsrOption2Template(opts ...X509CSROption) (tpl *x509.CertificateRequest, err error) {
 	_, tpl, err = x509CSROptions2Template(opts...)
-	return tpl, err
+	return tpl, errors.Wrap(err, "build X.509 CSR template")
 }
 
 // x509CSROptions2Template returns the applied options and matching request template.
@@ -269,7 +269,7 @@ func x509CSROptions2Template(opts ...X509CSROption) (*x509CSROption, *x509.Certi
 		if err := validateX509SANValues(
 			opt.dnsNames, opt.emailAddresses, opt.ipAddresses, opt.uris, opt.extraExtensions,
 		); err != nil {
-			return nil, nil, err
+			return nil, nil, errors.Wrap(err, "apply CSR template options")
 		}
 	}
 
@@ -327,7 +327,7 @@ func NewX509CSR(prikey crypto.PrivateKey, opts ...X509CSROption) (csrDer []byte,
 			return nil, errors.Wrap(err, "parse empty-subject CSR")
 		}
 		if err := validateX509IdentitySAN(parsed.RawSubject, parsed.Extensions, false, false); err != nil {
-			return nil, err
+			return nil, errors.Wrap(err, "validate created CSR identities")
 		}
 	}
 

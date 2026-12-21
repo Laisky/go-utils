@@ -115,7 +115,7 @@ func validateX509IdentitySAN(subject []byte, extensions []pkix.Extension, requir
 	}
 	for _, name := range names {
 		if err := validateX509GeneralName(name, rejectUnknown); err != nil {
-			return err
+			return errors.Wrap(err, "validate subject alternative name")
 		}
 	}
 	return nil

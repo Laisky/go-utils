@@ -39,7 +39,7 @@ func (e *Engine) TransactionOwner() storage.Engine { return e }
 // already have made an external call.
 func (e *Engine) Transaction(ctx context.Context, project, session string, fn func(storage.Engine) error) error {
 	if err := txn.ValidateSession(session); err != nil {
-		return err
+		return errors.Wrap(err, "validate atomic FileIO session")
 	}
 	root := txn.SessionRoot(session)
 	metadata, err := e.store.SnapshotAtomic(ctx, project, root)
@@ -54,7 +54,7 @@ func (e *Engine) Transaction(ctx context.Context, project, session string, fn fu
 	}
 	base, err := newSnapshot(e.store, project, root, metadata)
 	if err != nil {
-		return err
+		return errors.Wrap(err, "build atomic FileIO snapshot")
 	}
 	view := txn.NewView(base, txn.Options{Project: project, Session: session, CheckContent: func(content string) error {
 		if !utf8.ValidString(content) {
@@ -84,7 +84,7 @@ func (e *Engine) Transaction(ctx context.Context, project, session string, fn fu
 	}
 	id, err := txn.NewID()
 	if err != nil {
-		return err
+		return errors.Wrap(err, "generate atomic FileIO transaction ID")
 	}
 	err = e.store.CommitAtomic(ctx, project, root, metadata.Revision, id, ops)
 	return errors.Wrap(err, "commit FileIO transaction")

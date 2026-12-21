@@ -323,7 +323,7 @@ func New(optfs ...Option) (l *LoggerT, err error) {
 	}
 
 	if err := opt.configureRotation(); err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "configure logger rotation")
 	}
 
 	zapLogger, err := opt.Build(opt.zapOptions...)

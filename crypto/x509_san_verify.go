@@ -21,11 +21,11 @@ func VerifyX509CertURI(
 	}
 	parsed, chains, err := verifyX509IdentityChain(cert, opts)
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "verify certificate for URI identity")
 	}
 	values, err := x509SVIDRawURIs(parsed.Extensions)
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "read certificate URI identities")
 	}
 	for _, value := range values {
 		if value == authorizedURI {
@@ -48,7 +48,7 @@ func VerifyX509CertEmail(
 	}
 	parsed, chains, err := verifyX509IdentityChain(cert, opts)
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "verify certificate for email identity")
 	}
 	for _, value := range parsed.EmailAddresses {
 		if value == authorizedEmail {

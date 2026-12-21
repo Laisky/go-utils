@@ -98,7 +98,7 @@ func NewPusherHTTPSOnlySender(
 ) (*PusherHTTPSender, error) {
 	client, err := httpsOnlyHTTPClient(httpcli, remoteEndpoint)
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "configure HTTPS-only push transport")
 	}
 	return &PusherHTTPSender{
 		httpcli:        client,

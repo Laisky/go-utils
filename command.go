@@ -72,7 +72,7 @@ func RunCMDWithEnv(ctx context.Context, app string, args, envs []string) ([]byte
 func RunCMDWithOptions(ctx context.Context, app string, args, envs []string, opts CMDOptions) ([]byte, error) {
 	cmd, state, cancel, err := prepareCMD(ctx, app, args, envs, opts)
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "prepare captured command")
 	}
 	defer cancel()
 	writer := &cmdCapture{state: state}
@@ -94,11 +94,11 @@ func RunCMD2WithOptions(ctx context.Context, app string, args, envs []string,
 	stdoutHandler, stderrHandler func(string), opts CMDOptions) error {
 	opts, err := opts.normalized()
 	if err != nil {
-		return err
+		return errors.Wrap(err, "validate streaming command options")
 	}
 	cmd, state, cancel, err := prepareCMD(ctx, app, args, envs, opts)
 	if err != nil {
-		return err
+		return errors.Wrap(err, "prepare streaming command")
 	}
 	defer cancel()
 	if stdoutHandler == nil {

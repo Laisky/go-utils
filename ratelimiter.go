@@ -371,7 +371,7 @@ func (m *MemoryRateLimiterStateManager) Setup(
 	}
 
 	if err := ensureTokenRange(args, initialTokens); err != nil {
-		return false, err
+		return false, errors.Wrap(err, "validate initial rate limiter tokens")
 	}
 
 	m.mu.lock()
@@ -488,7 +488,7 @@ func (m *MemoryRateLimiterStateManager) SetAvailableTokens(ctx context.Context, 
 	}
 
 	if err := ensureTokenRange(m.state.Args, tokens); err != nil {
-		return err
+		return errors.Wrap(err, "validate available rate limiter tokens")
 	}
 
 	m.state.AvailableTokens = tokens

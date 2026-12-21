@@ -29,7 +29,7 @@ func (engine *StandardEngine) RunMaintenance(ctx context.Context, project, sessi
 	// Security: reject traversal-capable session IDs before any per-session path
 	// is built, preventing cross-session namespace escape under /memory/<session>/.
 	if err := validateSessionID(sessionID); err != nil {
-		return err
+		return errors.Wrap(err, "validate maintenance session")
 	}
 
 	if err := ctx.Err(); err != nil {
@@ -39,7 +39,7 @@ func (engine *StandardEngine) RunMaintenance(ctx context.Context, project, sessi
 	if err := engine.atomically(ctx, project, sessionID, func(bound *StandardEngine) error {
 		return bound.prepareMaintenance(ctx, project, sessionID)
 	}); err != nil {
-		return err
+		return errors.Wrap(err, "prepare session maintenance")
 	}
 
 	// Keep the original successful ordering. Retained raw shards and partially
