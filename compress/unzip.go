@@ -135,7 +135,7 @@ func Unzip(src, dest string, opts ...UnzipOption) (filenames []string, retErr er
 		}
 	}()
 	if err := preflightZIPMembers(r.File, dest, o); err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "validate ZIP members before extraction")
 	}
 	if len(r.File) == 0 {
 		return nil, nil

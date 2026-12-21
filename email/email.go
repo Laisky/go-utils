@@ -382,7 +382,7 @@ func (m *MailT) Send(frAddr, toAddr, frName, toName, subject, content string, op
 		"subject": subject,
 	} {
 		if err := validateHeaderValue(field, value); err != nil {
-			return err
+			return errors.Wrap(err, "validate message header")
 		}
 	}
 

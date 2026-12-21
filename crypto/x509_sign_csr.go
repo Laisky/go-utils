@@ -321,7 +321,7 @@ func NewX509CertByCSR(
 func newX509CertByCSR(parent *x509.Certificate, prikey crypto.PrivateKey, csrDer []byte,
 	allowEmptySubject bool, opts ...SignCSROption) (certDer []byte, err error) {
 	if err := validateX509CSRSigner(parent, prikey); err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "validate X.509 CSR signer")
 	}
 
 	csr, err := Der2CSR(csrDer)

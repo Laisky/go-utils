@@ -36,7 +36,7 @@ func RaceErr(gs ...func() error) (err error) {
 }
 
 // RaceErrWithCtx runs every function in gs concurrently with a context that is
-// canceled once the first one finishes, and returns that first result. It
+// canceled once the first one finishes, and returns its result, wrapping a non-nil error. It
 // returns the wrapped context error when ctx ends before any function
 // finishes, and an error when gs is empty instead of blocking forever.
 func RaceErrWithCtx(ctx context.Context, gs ...func(context.Context) error) error {
@@ -71,11 +71,11 @@ func RaceErrWithCtx(ctx context.Context, gs ...func(context.Context) error) erro
 	// caller's context ends; a result that is already available wins.
 	select {
 	case err := <-resultCh:
-		return err
+		return errors.Wrap(err, "run racing function")
 	case <-parent.Done():
 		select {
 		case err := <-resultCh:
-			return err
+			return errors.Wrap(err, "run racing function")
 		default:
 		}
 		return errors.Wrap(parent.Err(), "race canceled")

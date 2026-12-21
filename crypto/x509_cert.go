@@ -117,7 +117,7 @@ func NewX509Cert(prikey crypto.PrivateKey, opts ...X509CertOption) (certDer []by
 		if err := validateX509SANValues(
 			tpl.DNSNames, tpl.EmailAddresses, tpl.IPAddresses, tpl.URIs, tpl.ExtraExtensions,
 		); err != nil {
-			return nil, err
+			return nil, errors.Wrap(err, "apply certificate options")
 		}
 	}
 
@@ -126,7 +126,7 @@ func NewX509Cert(prikey crypto.PrivateKey, opts ...X509CertOption) (certDer []by
 	}
 
 	if err := applyX509SubjectKeyUsage(tpl, opt.pubkey, opt.explicitKeyUsage); err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "apply certificate key usage")
 	}
 
 	// CreateCertificate x509.CreateCertificate will auto generate subject key id for ca template
@@ -151,14 +151,14 @@ func NewX509Cert(prikey crypto.PrivateKey, opts ...X509CertOption) (certDer []by
 			return nil, errors.Wrap(err, "parse opt-in SAN certificate")
 		}
 		if err := validateX509IdentitySAN(parsed.RawSubject, parsed.Extensions, true, false); err != nil {
-			return nil, err
+			return nil, errors.Wrap(err, "validate issued certificate identities")
 		}
 		if bytes.Equal(parsed.RawSubject, []byte{0x30, 0}) &&
 			(parsed.IsCA || parsed.KeyUsage&x509.KeyUsageCRLSign != 0) {
 			return nil, errors.New("CA and CRL signing certificates require a nonempty Subject")
 		}
 		if err := validateX509Issuer(parsed.RawIssuer); err != nil {
-			return nil, err
+			return nil, errors.Wrap(err, "validate issued certificate issuer")
 		}
 	}
 

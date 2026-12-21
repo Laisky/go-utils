@@ -205,7 +205,7 @@ func NewAlert(ctx context.Context, pushAPI string,
 	if opt.httpsOnly {
 		client, err = httpsOnlyHTTPClient(client, pushAPI)
 		if err != nil {
-			return nil, err
+			return nil, errors.Wrap(err, "configure HTTPS-only alert transport")
 		}
 	}
 

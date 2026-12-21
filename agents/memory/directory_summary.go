@@ -36,7 +36,7 @@ func (engine *StandardEngine) ListDirWithAbstract(
 ) ([]DirectorySummary, error) {
 	root, err := validateSummaryRequest(project, sessionID, listPath)
 	if err != nil {
-		return nil, err
+		return nil, errors.Wrap(err, "validate directory summary request")
 	}
 	ctx, cancel := context.WithTimeout(ctx, summaryTimeout)
 	defer cancel()

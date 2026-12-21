@@ -20,7 +20,7 @@ func (engine *StandardEngine) RunConsolidation(ctx context.Context, project, ses
 	// Security: reject traversal-capable session IDs before any per-session path
 	// is built, preventing cross-session namespace escape under /memory/<session>/.
 	if err := validateSessionID(sessionID); err != nil {
-		return err
+		return errors.Wrap(err, "validate consolidation session")
 	}
 
 	return engine.atomically(ctx, project, sessionID, func(bound *StandardEngine) error {
